@@ -62,6 +62,7 @@ const daysBetween = (a, b) => Math.round((ymd(b) - ymd(a)) / 86400000);
 const rowNo = (id) => parseInt(String(id).replace(/\D/g, ''), 10) || 0;
 
 const ICONS = {
+  swap: '<path d="M7 7h12M15 3l4 4-4 4M17 17H5M9 13l-4 4 4 4"/>',
   cup: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c0 1 1 1.5 1 2.5M12 3.5c0 1 1 1.5 1 2.5"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.7 2.5 14.3 0 17M12 3.5c-2.5 2.7-2.5 14.3 0 17"/>',
@@ -410,24 +411,24 @@ function fxUpdatedText() {
 }
 
 function openExchange() {
-  let from = currentCurrency(), to = 'NZD';
+  let from = currentCurrency(), to = 'NZD', lastOut = 0;
   const opts = (sel) => FX_CODES.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${c} \u00b7 ${FX[c]}</option>`).join('');
   const el = document.createElement('div');
   el.className = 'full fxscreen';
-  el.innerHTML = `<div class="bar">
+  el.innerHTML = `<header class="top">
+      <h1>Currency exchange calculator</h1>
       <button class="iconbtn" data-x aria-label="Close">${icon('close')}</button>
-      <div class="ttl">Exchange</div><span style="width:36px"></span>
-    </div>
+    </header>
     <div class="fxbody">
       <div class="fxrow">
         <div class="fxbox in">
           <input id="fxIn" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="0" aria-label="Amount">
-          <label class="fxsel">${'<select id="fxFrom" aria-label="From currency">' + opts(from) + '</select>'}</label>
+          <label class="fxsel"><select id="fxFrom" aria-label="From currency">${opts(from)}</select></label>
         </div>
-        <div class="fxeq">=</div>
+        <button class="fxswap" id="fxSwap" aria-label="Swap currencies">${icon('swap')}</button>
         <div class="fxbox out">
           <div id="fxOut" class="fxval">0</div>
-          <label class="fxsel">${'<select id="fxTo" aria-label="To currency">' + opts(to) + '</select>'}</label>
+          <label class="fxsel"><select id="fxTo" aria-label="To currency">${opts(to)}</select></label>
         </div>
       </div>
       <div class="fxrate" id="fxRate"></div>
@@ -440,6 +441,7 @@ function openExchange() {
     const a = parseFloat(input.value);
     const ok = r && r[from] && r[to];
     const out = ok && !isNaN(a) ? Math.round(a / r[from] * r[to]) : 0;
+    lastOut = out;
     el.querySelector('#fxOut').textContent = out.toLocaleString('en-NZ');
     el.querySelector('#fxRate').textContent = ok ? `1 ${from} = ${(r[to] / r[from]).toLocaleString('en-NZ', { maximumSignificantDigits: 4 })} ${to}` : '';
     el.querySelector('#fxUpd').textContent = fxUpdatedText();
@@ -455,6 +457,14 @@ function openExchange() {
   });
   el.querySelector('#fxFrom').addEventListener('change', (e) => { from = e.target.value; calc(); });
   el.querySelector('#fxTo').addEventListener('change', (e) => { to = e.target.value; calc(); });
+  el.querySelector('#fxSwap').addEventListener('click', () => {
+    [from, to] = [to, from];
+    el.querySelector('#fxFrom').value = from; el.querySelector('#fxTo').value = to;
+    // the converted amount moves to the left, unless it's too long to type (6 characters)
+    if (input.value && String(lastOut).length <= 6) input.value = String(lastOut);
+    el.querySelector('.fxrow').classList.toggle('swapped');
+    calc();
+  });
   el.querySelector('[data-x]').onclick = () => el.remove();
   el.addEventListener('fxupdate', calc);
   calc();
