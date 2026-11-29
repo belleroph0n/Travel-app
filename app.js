@@ -423,7 +423,7 @@ function eventRow(data, e) {
 
 function secretTags(it) {
   if (!it.secret || !it.revealAt) return '';
-  return `<div class="tags"><span class="tag pink">${icon('gift')} Secret · ${esc(SURPRISE_NAME)} sees it ${esc(fmtInstant(it.revealAt))}</span></div>
+  return `<div class="tags"><span class="tag pink secret">${icon('gift')} Secret · ${esc(SURPRISE_NAME)} sees it ${esc(fmtInstant(it.revealAt))}</span></div>
     ${it.alexNote ? `<div class="note alex">${esc(SURPRISE_NAME)} sees until then: “${esc(it.alexNote)}”</div>` : ''}`;
 }
 
@@ -485,9 +485,10 @@ function addressBlock(name, address, local, website = '') {
 function stayCard(s, heading, extra = '') {
   const c = s.cancellation || {};
   const tags = [];
+  if (c.nonRefundable) tags.push('<span class="tag">Non-refundable</span>');
+  else if (c.freeUntil) tags.push(`<span class="tag">${c.freeUntil < todayISO() ? 'Free cancellation ended' : 'Cancellable until'} ${fmtDM(c.freeUntil)}</span>`);
   if (c.payAtProperty) tags.push('<span class="tag">Pay at property</span>');
   if (c.localTax) tags.push('<span class="tag">Local tax payable</span>');
-  if (c.nonRefundable) tags.push('<span class="tag">Non-refundable</span>');
   return `<div class="card k-stay">
     <div class="title">${icon('bed')}<span class="grow">${heading ? esc(heading) + ' · ' : ''}${esc(s.name)}</span></div>
     ${extra ? `<div class="sub">${esc(extra)}</div>` : ''}

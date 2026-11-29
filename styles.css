@@ -203,19 +203,40 @@ details { margin-top: 8px; }
 details summary { color: var(--blue-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
 button.card { font: inherit; color: inherit; }
 
-/* ---------- categories: travel = blue, accommodation = pink, events = blue-to-pink ---------- */
-.card.k-travel, .card.k-stay, .card.k-event { border-left-width: 4px; }
-.card.k-travel { border-left-color: #A9C9EA; }
-.card.k-stay { border-left-color: #EDB3C7; }
-.card.k-event { border: 1px solid transparent; border-left-width: 4px;
-  background: linear-gradient(var(--card), var(--card)) padding-box,
-              linear-gradient(var(--line), var(--line)) border-box; position: relative; }
-.card.k-event::before { content: ""; position: absolute; left: -4px; top: -1px; bottom: -1px; width: 4px; border-radius: var(--radius) 0 0 var(--radius); background: linear-gradient(180deg, #A9C9EA, #EDB3C7); }
+/* ---------- categories ----------
+   travel & lounges: white -> light blue | accommodation: light pink -> white | events: light blue -> light pink
+   Buttons and tags take the card's colour: blue for travel and events, dark pink for accommodation.
+   The "Secret" tag stays pink everywhere. */
+.card.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border-color: #DFE9F4; }
+.card.k-stay   { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 70%); border-color: #F3DDE5; }
+.card.k-event  { background: linear-gradient(135deg, #EAF3FC 0%, #FDEEF3 100%); border-color: #E7E3EE; }
+.card.minor.k-travel, .card.minor.k-stay { background: transparent; }
+
 .card.k-travel .title > svg.i:first-child, .card.k-stay .title > svg.i:first-child, .card.k-event .title > svg.i:first-child {
   box-sizing: content-box; padding: 5px; border-radius: 9px;
 }
-.card.k-travel .title > svg.i:first-child { background: var(--blue); color: var(--blue-ink); }
-.card.k-stay .title > svg.i:first-child { background: var(--pink); color: var(--pink-ink); }
-.card.k-event .title > svg.i:first-child { background: linear-gradient(135deg, var(--blue), var(--pink)); color: var(--ink); }
-.card.minor.k-travel, .card.minor.k-stay { border-left-style: solid; }
-.card.tonight.k-stay { background: var(--pink-2); border: 1px solid var(--pink); border-left: 4px solid #EDB3C7; }
+
+/* blue cards: travel and events */
+.card.k-travel .btn, .card.k-event .btn,
+.card.k-travel .tag:not(.secret), .card.k-event .tag:not(.secret),
+.card.k-travel .ref, .card.k-event .ref,
+.card.k-travel .title > svg.i:first-child, .card.k-event .title > svg.i:first-child {
+  background: var(--blue); color: var(--blue-ink);
+}
+.card.k-travel .route b, .card.k-event .route b { color: var(--ink); }
+
+/* pink cards: accommodation */
+.card.k-stay .btn, .card.k-stay .tag:not(.secret), .card.k-stay .ref, .card.k-stay .title > svg.i:first-child {
+  background: var(--pink); color: var(--pink-ink);
+}
+.card.minor.k-stay .title > svg.i:first-child { background: var(--pink); color: var(--pink-ink); }
+.card.minor.k-travel .title > svg.i:first-child { background: var(--blue); color: var(--blue-ink); }
+
+/* buttons sit on a tinted card, so give them a faint edge to keep them distinct */
+.card.k-travel .btn, .card.k-event .btn { box-shadow: inset 0 0 0 1px rgba(45, 94, 140, .10); }
+.card.k-stay .btn { box-shadow: inset 0 0 0 1px rgba(156, 68, 102, .12); }
+
+.tag.secret { background: var(--pink); color: var(--pink-ink); }
+
+/* tonight = accommodation */
+.card.tonight.k-stay { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 75%); border: 1px solid #F3DDE5; }
