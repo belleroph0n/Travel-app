@@ -19,6 +19,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+/* The page itself never scrolls (only the day panels do), so iOS doesn't haze the header as scrolled content. */
+html, body { overflow: hidden; position: fixed; inset: 0; width: 100%; }
 body {
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -29,7 +31,9 @@ a { color: var(--blue-ink); }
 svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- layout ---------- */
-.shell { display: flex; flex-direction: column; height: 100dvh; }
+#app { height: 100%; }
+.shell { display: flex; flex-direction: column; height: 100%; }
+.top, .strip { position: relative; z-index: 2; background: var(--bg); }
 .top {
   padding: calc(var(--top) + 8px) 16px 6px;
   display: flex; align-items: center; gap: 10px;
@@ -198,3 +202,20 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 details { margin-top: 8px; }
 details summary { color: var(--blue-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
 button.card { font: inherit; color: inherit; }
+
+/* ---------- categories: travel = blue, accommodation = pink, events = blue-to-pink ---------- */
+.card.k-travel, .card.k-stay, .card.k-event { border-left-width: 4px; }
+.card.k-travel { border-left-color: #A9C9EA; }
+.card.k-stay { border-left-color: #EDB3C7; }
+.card.k-event { border: 1px solid transparent; border-left-width: 4px;
+  background: linear-gradient(var(--card), var(--card)) padding-box,
+              linear-gradient(var(--line), var(--line)) border-box; position: relative; }
+.card.k-event::before { content: ""; position: absolute; left: -4px; top: -1px; bottom: -1px; width: 4px; border-radius: var(--radius) 0 0 var(--radius); background: linear-gradient(180deg, #A9C9EA, #EDB3C7); }
+.card.k-travel .title > svg.i:first-child, .card.k-stay .title > svg.i:first-child, .card.k-event .title > svg.i:first-child {
+  box-sizing: content-box; padding: 5px; border-radius: 9px;
+}
+.card.k-travel .title > svg.i:first-child { background: var(--blue); color: var(--blue-ink); }
+.card.k-stay .title > svg.i:first-child { background: var(--pink); color: var(--pink-ink); }
+.card.k-event .title > svg.i:first-child { background: linear-gradient(135deg, var(--blue), var(--pink)); color: var(--ink); }
+.card.minor.k-travel, .card.minor.k-stay { border-left-style: solid; }
+.card.tonight.k-stay { background: var(--pink-2); border: 1px solid var(--pink); border-left: 4px solid #EDB3C7; }

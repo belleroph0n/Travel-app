@@ -403,16 +403,16 @@ function eventRow(data, e) {
   const it = e.item;
   if (it.surprise) return `<div class="ev">${timeCol(e)}${surpriseCard(e)}</div>`;
   if (e.type === 'checkout') {
-    return `<div class="ev">${timeCol(e)}<div class="card minor"><div class="title">${icon('out')}<span class="grow">Check out · ${esc(it.name)}${!e.time && e.by ? ` <span style="white-space:nowrap">(by ${esc(e.by)})</span>` : ''}</span></div></div></div>`;
+    return `<div class="ev">${timeCol(e)}<div class="card minor k-stay"><div class="title">${icon('out')}<span class="grow">Check out · ${esc(it.name)}${!e.time && e.by ? ` <span style="white-space:nowrap">(by ${esc(e.by)})</span>` : ''}</span></div></div></div>`;
   }
   if (e.type === 'arrive') {
-    return `<div class="ev">${timeCol(e)}<div class="card minor"><div class="title">${icon('land')}<span class="grow">Arrive ${esc(it.to)}${it.service ? ' · ' + esc(it.service) : ''}</span></div></div></div>`;
+    return `<div class="ev">${timeCol(e)}<div class="card minor k-travel"><div class="title">${icon('land')}<span class="grow">Arrive ${esc(it.to)}${it.service ? ' · ' + esc(it.service) : ''}</span></div></div></div>`;
   }
   if (e.type === 'checkin') return `<div class="ev">${timeCol(e)}${stayCard(it, 'Check in', !e.time && e.from ? `Check-in from ${e.from}` : '')}</div>`;
   if (e.type === 'travel') return `<div class="ev">${timeCol(e)}${travelCard(it)}</div>`;
   if (e.type === 'lounge') {
     const ls = it.lounges, where = ls[0].airport || it.from, kind = (ls[0].type || '').split(' \u00b7 ');
-    return `<div class="ev"><div class="t"></div><button class="card tap lounge" data-lounge="${esc(it.id)}" style="text-align:left;width:100%">
+    return `<div class="ev"><div class="t"></div><button class="card k-travel tap lounge" data-lounge="${esc(it.id)}" style="text-align:left;width:100%">
       <div class="title">${icon('cup')}<span class="grow">${ls.length > 1 ? 'Lounges' : 'Lounge'} \u00b7 ${esc(where)}</span><span class="chev">${icon('chev')}</span></div>
       <div class="sub">${ls.map(l => esc(l.name)).join(' \u00b7 ')}</div>
       ${kind[0] ? `<div class="tags"><span class="tag">${esc(kind.join(' '))}</span></div>` : ''}
@@ -452,7 +452,7 @@ function travelCard(t) {
     : !t.time && !t.ref ? '<div class="tags"><span class="tag">Flexible · not booked</span></div>' : '';
   const sub = [t.service, t.carrier].filter(Boolean).join(' · ');
   const hasMore = t.baggage || t.notes.length || (t.description && t.from);
-  return `<div class="card${hasMore ? ' tap' : ''}" ${hasMore ? 'data-toggle' : ''}>
+  return `<div class="card k-travel${hasMore ? ' tap' : ''}" ${hasMore ? 'data-toggle' : ''}>
     <div class="title">${icon(t.mode)}<span class="grow">${esc(t.title)}</span>${hasMore ? `<span class="chev">${icon('chev')}</span>` : ''}</div>
     ${route}
     ${sub || t.ref ? `<div class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(sub)} ${refChip(t.ref)}</div>` : ''}
@@ -467,14 +467,18 @@ function travelCard(t) {
   </div>`;
 }
 
-function addressBlock(name, address, local) {
-  if (!address && !local) return '';
+function webButton(url) {
+  return url ? `<a class="btn" data-web href="${esc(url)}" target="_blank" rel="noopener">${icon('globe')} Website</a>` : '';
+}
+
+function addressBlock(name, address, local, website = '') {
+  if (!address && !local) return website ? `<div class="btnrow">${webButton(website)}</div>` : '';
   const q = encodeURIComponent([name, address].filter(Boolean).join(', '));
   return `<div class="addr">${esc(address)}${local ? `<div class="local">${esc(local)}</div>` : ''}</div>
     <div class="btnrow">
       ${local ? `<button class="btn pink" data-driver="${esc(local)}" data-driver-en="${esc(address)}">${icon('car2')} Show driver</button>` : ''}
-      ${address ? `<button class="btn" data-copy="${esc(address)}">${icon('copy')} Copy</button>` : ''}
       ${address ? `<a class="btn" data-gmap="${esc([name, address].filter(Boolean).join(', '))}" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">${icon('map')} Map</a>` : ''}
+      ${webButton(website)}
     </div>`;
 }
 
@@ -484,7 +488,7 @@ function stayCard(s, heading, extra = '') {
   if (c.payAtProperty) tags.push('<span class="tag">Pay at property</span>');
   if (c.localTax) tags.push('<span class="tag">Local tax payable</span>');
   if (c.nonRefundable) tags.push('<span class="tag">Non-refundable</span>');
-  return `<div class="card">
+  return `<div class="card k-stay">
     <div class="title">${icon('bed')}<span class="grow">${heading ? esc(heading) + ' · ' : ''}${esc(s.name)}</span></div>
     ${extra ? `<div class="sub">${esc(extra)}</div>` : ''}
     <div class="sub">${s.firstNight !== s.lastNight ? `${daysBetween(s.firstNight, s.checkOut.date)} nights · ` : ''}check out ${fmtShort(s.checkOut.date)}${s.checkOut.time ? ' by ' + esc(s.checkOut.time) : ''}</div>
@@ -498,13 +502,12 @@ function stayCard(s, heading, extra = '') {
 }
 
 function planCard(p) {
-  return `<div class="card">
+  return `<div class="card k-event">
     <div class="title">${icon('star')}<span class="grow">${esc(p.title)}</span>${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}</div>
     ${p.time ? `<div class="sub">${esc(p.time)}${p.endTime ? '\u2013' + esc(p.endTime) : ''}</div>` : ''}
     ${p.ref ? `<div class="sub" style="margin-top:6px">Booking ${refChip(p.ref)}</div>` : ''}
-    ${addressBlock(p.title, p.address, p.localAddress)}
+    ${addressBlock(p.title, p.address, p.localAddress, p.website)}
     ${p.notes.length ? `<div class="note">${p.notes.map(esc).join('\n')}</div>` : ''}
-    ${p.website ? `<div class="btnrow"><a class="btn" data-web href="${esc(p.website)}" target="_blank" rel="noopener">${icon('globe')} Website</a></div>` : ''}
     ${docButtons(p)}
     ${secretTags(p)}
   </div>`;
@@ -532,7 +535,7 @@ function tonightCard(data, d) {
   const s = d.stayId && data.items.find(x => x.id === d.stayId);
   if (!s) return `<div class="card tonight"><div class="name">${esc(d.location || 'Not booked yet')}</div></div>`;
   const night = daysBetween(s.firstNight, d.date) + 1, total = daysBetween(s.firstNight, s.checkOut.date);
-  return `<div class="card tonight">
+  return `<div class="card tonight k-stay">
     <div class="label">Night ${night} of ${total}</div>
     <div class="name">${esc(s.name)}</div>
     ${addressBlock(s.name, s.address, s.localAddress)}
