@@ -506,7 +506,6 @@ function planCard(p) {
   return `<div class="card k-event">
     <div class="title">${icon('star')}<span class="grow">${esc(p.title)}</span>${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}</div>
     ${p.time ? `<div class="sub">${esc(p.time)}${p.endTime ? '\u2013' + esc(p.endTime) : ''}</div>` : ''}
-    ${p.ref ? `<div class="sub" style="margin-top:6px">Booking ${refChip(p.ref)}</div>` : ''}
     ${addressBlock(p.title, p.address, p.localAddress, p.website)}
     ${p.notes.length ? `<div class="note">${p.notes.map(esc).join('\n')}</div>` : ''}
     ${docButtons(p)}
@@ -528,7 +527,7 @@ function surpriseCard(e) {
 
 function tonightCard(data, d) {
   if (d.home) return `<div class="card tonight"><div class="label">${icon('home')}</div><div class="name">Home</div></div>`;
-  if (d.transit) return `<div class="card tonight"><div class="label">Overnight</div><div class="name">On the move</div><div class="sub">Sleeping on the plane or train tonight.</div></div>`;
+  if (d.transit) return `<div class="card tonight k-travel"><div class="label">Overnight</div><div class="name">On the move</div><div class="sub">Sleeping on the plane or train tonight.</div></div>`;
   if (d.stayId && d.stayId.startsWith('surprise-')) {
     const s = data.items.find(x => x.id === d.stayId.slice(9));
     return `<div class="card tonight"><div class="label">Tonight</div><div class="name">${icon('gift')} Surprise</div>${s && s.note ? `<div class="note" style="color:var(--ink)">${esc(s.note)}</div>` : ''}</div>`;

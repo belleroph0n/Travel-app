@@ -210,7 +210,8 @@ button.card { font: inherit; color: inherit; }
 .card.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border-color: #DFE9F4; }
 .card.k-stay   { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 70%); border-color: #F3DDE5; }
 .card.k-event  { background: linear-gradient(135deg, #EAF3FC 0%, #FDEEF3 100%); border-color: #E7E3EE; }
-.card.minor.k-travel, .card.minor.k-stay { background: transparent; }
+.card.minor.k-travel { background: transparent; }
+.card.minor.k-stay { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 70%); border: 1px solid #F3DDE5; color: var(--ink); }
 
 .card.k-travel .title > svg.i:first-child, .card.k-stay .title > svg.i:first-child, .card.k-event .title > svg.i:first-child {
   box-sizing: content-box; padding: 5px; border-radius: 9px;
@@ -238,5 +239,6 @@ button.card { font: inherit; color: inherit; }
 
 .tag.secret { background: var(--pink); color: var(--pink-ink); }
 
-/* tonight = accommodation */
+/* tonight = accommodation; overnight on the move = travel */
+.card.tonight.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border: 1px solid #DFE9F4; }
 .card.tonight.k-stay { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 75%); border: 1px solid #F3DDE5; }
