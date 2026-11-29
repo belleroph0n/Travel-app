@@ -37,7 +37,7 @@ const db = (() => {
 const S = {
   passcode: null, data: null, lastSync: null, preview: null,
   status: 'idle', statusText: '', fileProgress: null,
-  cached: new Set(), index: 0, wx: {}, geo: {}, wxFetchedAt: 0
+  cached: new Set(), index: 0, wx: {}, geo: {}, wxFetchedAt: 0, fx: null
 };
 const view = () => S.preview || S.data;
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -143,6 +143,7 @@ async function sync({ quiet = false } = {}) {
     await db.set('kv', 'data', r); await db.set('kv', 'lastSync', S.lastSync);
     if (changed && !S.preview) renderMain(true);
     setStatus('ok');
+    refreshRates();
     await syncFiles(r.files);
   } catch (e) {
     setStatus(navigator.onLine ? 'error' : 'offline', e.message === 'not_configured' ? 'App not set up yet' : undefined);
@@ -352,6 +353,116 @@ async function refreshWeather(force = false) {
 }
 
 /* ================================================================== */
+/* Currency exchange (open.er-api.com: free, no key, daily rates)       */
+/* ================================================================== */
+const FX = { CZK: 'Czech koruna', EUR: 'Euro', GBP: 'British pound', JPY: 'Japanese yen', NZD: 'New Zealand dollar', USD: 'US dollar' };
+const FX_CODES = Object.keys(FX).sort();
+const COUNTRY_FX = [
+  [/new zealand|wellington|auckland/i, 'NZD'], [/united states|\busa?\b|new york|newark|san francisco/i, 'USD'],
+  [/united kingdom|england|london/i, 'GBP'], [/czech|prague|krumlov/i, 'CZK'], [/japan|tokyo|osaka|kyoto/i, 'JPY'],
+  [/germany|munich|rothenburg|estonia|tallinn|finland|helsinki|belgium|bruges|ghent|brussels|netherlands|amsterdam|france|paris|italy|spain|austria|ireland|portugal/i, 'EUR']
+];
+function placeCurrency(name) {
+  if (!name) return null;
+  const over = (CFG.PLACE_OVERRIDES || {})[name.trim()];
+  const text = name + ' ' + (over ? over.label : '');
+  const hit = COUNTRY_FX.find(([re]) => re.test(text));
+  return hit ? hit[1] : null;
+}
+/** Currency where we are today: today's place, or the nearest earlier known place (never a surprise). */
+function currentCurrency() {
+  const data = view(); if (!data) return 'NZD';
+  const t = todayISO();
+  if (t < data.start) {
+    // still at home: suggest the first destination's currency
+    for (const d of data.days) { const c = placeCurrency(wxPlace(d).name) ; if (c && c !== 'NZD') return c; }
+    return 'NZD';
+  }
+  const idx = Math.min(data.days.length - 1, Math.max(0, data.days.findIndex(d => d.date === t)));
+  for (let i = t > data.end ? data.days.length - 1 : idx; i >= 0; i--) {
+    const d = data.days[i]; const c = placeCurrency(d.location) || placeCurrency(wxPlace(d).name);
+    if (c) return c;
+  }
+  return 'NZD';
+}
+
+let fxBusy = false;
+async function refreshRates() {
+  if (fxBusy || !navigator.onLine) return;
+  fxBusy = true;
+  try {
+    const j = await (await fetch('https://open.er-api.com/v6/latest/NZD')).json();
+    if (j.result !== 'success' || !j.rates) return;
+    const rates = {}; FX_CODES.forEach(c => { if (j.rates[c]) rates[c] = j.rates[c]; });
+    S.fx = { rates, fetchedAt: Date.now() };
+    await db.set('kv', 'fx', S.fx);
+    const el = document.querySelector('.fxscreen'); if (el) el.dispatchEvent(new Event('fxupdate'));
+  } catch (e) { console.warn('rates', e); } finally { fxBusy = false; }
+}
+
+function fxUpdatedText() {
+  if (!S.fx) return navigator.onLine ? 'Getting rates\u2026' : 'Rates not downloaded yet. Connect to the internet once.';
+  const mins = (Date.now() - S.fx.fetchedAt) / 60000;
+  if (mins < 5) return 'Last updated just now';
+  if (mins < 60) return 'Last updated within the past hour';
+  const d = new Date(S.fx.fetchedAt), p = (n) => String(n).padStart(2, '0');
+  return `Last updated ${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+}
+
+function openExchange() {
+  let from = currentCurrency(), to = 'NZD';
+  const opts = (sel) => FX_CODES.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${c} \u00b7 ${FX[c]}</option>`).join('');
+  const el = document.createElement('div');
+  el.className = 'full fxscreen';
+  el.innerHTML = `<div class="bar">
+      <button class="iconbtn" data-x aria-label="Close">${icon('close')}</button>
+      <div class="ttl">Exchange</div><span style="width:36px"></span>
+    </div>
+    <div class="fxbody">
+      <div class="fxrow">
+        <div class="fxbox in">
+          <input id="fxIn" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="0" aria-label="Amount">
+          <label class="fxsel">${'<select id="fxFrom" aria-label="From currency">' + opts(from) + '</select>'}</label>
+        </div>
+        <div class="fxeq">=</div>
+        <div class="fxbox out">
+          <div id="fxOut" class="fxval">0</div>
+          <label class="fxsel">${'<select id="fxTo" aria-label="To currency">' + opts(to) + '</select>'}</label>
+        </div>
+      </div>
+      <div class="fxrate" id="fxRate"></div>
+      <div class="fxupd" id="fxUpd"></div>
+    </div>`;
+  document.body.appendChild(el);
+  const input = el.querySelector('#fxIn');
+  const calc = () => {
+    const r = S.fx && S.fx.rates;
+    const a = parseFloat(input.value);
+    const ok = r && r[from] && r[to];
+    const out = ok && !isNaN(a) ? Math.round(a / r[from] * r[to]) : 0;
+    el.querySelector('#fxOut').textContent = out.toLocaleString('en-NZ');
+    el.querySelector('#fxRate').textContent = ok ? `1 ${from} = ${(r[to] / r[from]).toLocaleString('en-NZ', { maximumSignificantDigits: 4 })} ${to}` : '';
+    el.querySelector('#fxUpd').textContent = fxUpdatedText();
+    el.querySelector('#fxFrom').closest('.fxsel').dataset.code = from;
+    el.querySelector('#fxTo').closest('.fxsel').dataset.code = to;
+  };
+  input.addEventListener('input', () => {
+    let v = input.value.replace(/[^0-9.]/g, '');
+    const dot = v.indexOf('.');
+    if (dot >= 0) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '');
+    input.value = v.slice(0, 6);
+    calc();
+  });
+  el.querySelector('#fxFrom').addEventListener('change', (e) => { from = e.target.value; calc(); });
+  el.querySelector('#fxTo').addEventListener('change', (e) => { to = e.target.value; calc(); });
+  el.querySelector('[data-x]').onclick = () => el.remove();
+  el.addEventListener('fxupdate', calc);
+  calc();
+  if (!S.fx || Date.now() - S.fx.fetchedAt > 3600 * 1000) refreshRates();
+  setTimeout(() => input.focus(), 50);
+}
+
+/* ================================================================== */
 /* Rendering                                                           */
 /* ================================================================== */
 const app = () => $('#app');
@@ -402,8 +513,8 @@ function renderMain(keepPosition = false) {
   app().innerHTML = `
     <div class="shell">
       <header class="top">
-        <h1>${esc(TRIP_NAME)}</h1>
-        <button class="todaybtn" id="todayBtn">${inTrip ? 'Today' : t < data.start ? 'Start' : 'End'}</button>
+        <h1 id="titleBtn" title="Go to today">${esc(TRIP_NAME)}</h1>
+        <button class="todaybtn" id="fxBtn">Exchange</button>
         <button class="pill" id="status"><span class="dot"></span></button>
         <button class="iconbtn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
       </header>
@@ -429,11 +540,13 @@ function renderMain(keepPosition = false) {
     const c = e.target.closest('.chip'); if (!c) return;
     goTo(Number(c.dataset.i), true);
   });
-  $('#todayBtn').addEventListener('click', () => goTo(startIndex(data), true));
+  $('#titleBtn').addEventListener('click', () => goTo(startIndex(data), true));
+  $('#fxBtn').addEventListener('click', openExchange);
   $('#menuBtn').addEventListener('click', openMenu);
   $('#status').addEventListener('click', () => sync());
   $('#exitPreview')?.addEventListener('click', () => { S.preview = null; renderMain(true); });
   refreshWeather();
+  refreshRates();
   pager.addEventListener('click', onPagerClick);
 }
 
@@ -873,6 +986,7 @@ async function init() {
     S.wx = (await db.get('kv', 'wx')) || {};
     S.geo = (await db.get('kv', 'geo')) || {};
     S.wxFetchedAt = (await db.get('kv', 'wxFetchedAt')) || 0;
+    S.fx = (await db.get('kv', 'fx')) || null;
   } catch (e) { console.warn(e); }
 
   window.addEventListener('online', () => { sync({ quiet: true }); refreshWeather(true); });

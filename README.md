@@ -9,6 +9,7 @@ An offline travel app for iPhone that reads a trip itinerary from a Google Sheet
 - Cancellation deadlines shown until they've passed.
 - Two passcodes: one traveller sees everything. The other sees items marked **secret** as a "Surprise" card until 24 hours before they start.
 - Updates from the sheet whenever it's opened with internet, and keeps the last copy for offline use.
+- Daily weather (Open-Meteo) and a currency converter (open.er-api.com, NZD/USD/GBP/EUR/CZK/JPY), both saved for offline use. Tap the trip name to jump to today.
 - Costs in the sheet are never shown.
 
 **Setting up your own copy?** Follow [REPLICATE.md](REPLICATE.md). It covers the sheet layout, the Google script, hosting and installing on the phones.
