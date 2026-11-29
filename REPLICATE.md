@@ -187,6 +187,12 @@ Any other tabs are ignored.
 
 ---
 
+### Weather
+
+Each day shows the forecast (from [Open-Meteo](https://open-meteo.com), free, no account) for the city you wake up in, up to 16 days ahead. Forecasts are saved on the phone for offline use. The app looks up city names automatically. To make sure the right city is used (e.g. Newark in the US, not England), list your cities with coordinates in `PLACE_OVERRIDES` in `config.js`. Remove the original owner's entries and add your own.
+
+---
+
 ## Step 5: Install on each iPhone
 
 1. Open the app's address in **Safari**.

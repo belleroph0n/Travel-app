@@ -210,7 +210,7 @@ button.card { font: inherit; color: inherit; }
 .card.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border-color: #DFE9F4; }
 .card.k-stay   { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 70%); border-color: #F3DDE5; }
 .card.k-event  { background: linear-gradient(135deg, #EAF3FC 0%, #FDEEF3 100%); border-color: #E7E3EE; }
-.card.minor.k-travel { background: transparent; }
+.card.minor.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border: 1px solid #DFE9F4; color: var(--ink); }
 .card.minor.k-stay { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 70%); border: 1px solid #F3DDE5; color: var(--ink); }
 
 .card.k-travel .title > svg.i:first-child, .card.k-stay .title > svg.i:first-child, .card.k-event .title > svg.i:first-child {
@@ -242,3 +242,19 @@ button.card { font: inherit; color: inherit; }
 /* tonight = accommodation; overnight on the move = travel */
 .card.tonight.k-travel { background: linear-gradient(135deg, #FFFFFF 30%, #EAF3FC 100%); border: 1px solid #DFE9F4; }
 .card.tonight.k-stay { background: linear-gradient(135deg, #FDEEF3 0%, #FFFFFF 75%); border: 1px solid #F3DDE5; }
+
+/* weather */
+.wx { padding: 2px 0 0; min-height: 0; }
+.wxbox { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.wxbox.muted { color: var(--muted); font-size: 14px; padding: 9px 14px; }
+.wxbox.muted .i { color: var(--pink-ink); }
+.wxi { width: 38px; height: 38px; flex: none; fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wxbox.muted .wxi { width: 26px; height: 26px; opacity: .7; }
+.wxt { flex: 1; min-width: 0; }
+.wxd { font-weight: 600; }
+.wxp { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wxr { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wxr .lo { color: var(--blue-ink); font-weight: 600; font-size: 17px; }
+.wxr .hi { color: var(--pink-ink); font-weight: 600; font-size: 17px; }
+.wxr .sep { color: var(--faint); margin: 0 3px; }
+.wxl { font-size: 11px; color: var(--faint); }

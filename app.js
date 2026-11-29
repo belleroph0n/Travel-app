@@ -37,7 +37,7 @@ const db = (() => {
 const S = {
   passcode: null, data: null, lastSync: null, preview: null,
   status: 'idle', statusText: '', fileProgress: null,
-  cached: new Set(), index: 0
+  cached: new Set(), index: 0, wx: {}, geo: {}, wxFetchedAt: 0
 };
 const view = () => S.preview || S.data;
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -247,6 +247,111 @@ function eventsFor(data, date) {
 }
 
 /* ================================================================== */
+/* Weather (Open-Meteo: free, no key). Saved on the phone for offline. */
+/* ================================================================== */
+const WX_CODES = {
+  0: ['Sunny', 'sun'], 1: ['Mostly sunny', 'sun'], 2: ['Partly cloudy', 'partly'], 3: ['Cloudy', 'cloud'],
+  45: ['Fog', 'fog'], 48: ['Freezing fog', 'fog'],
+  51: ['Light drizzle', 'drizzle'], 53: ['Drizzle', 'drizzle'], 55: ['Heavy drizzle', 'drizzle'],
+  56: ['Freezing drizzle', 'drizzle'], 57: ['Freezing drizzle', 'drizzle'],
+  61: ['Light rain', 'rain'], 63: ['Rain', 'rain'], 65: ['Heavy rain', 'rain'],
+  66: ['Freezing rain', 'rain'], 67: ['Freezing rain', 'rain'],
+  71: ['Light snow', 'snow'], 73: ['Snow', 'snow'], 75: ['Heavy snow', 'snow'], 77: ['Snow grains', 'snow'],
+  80: ['Light showers', 'rain'], 81: ['Showers', 'rain'], 82: ['Heavy showers', 'rain'],
+  85: ['Snow showers', 'snow'], 86: ['Heavy snow showers', 'snow'],
+  95: ['Thunderstorms', 'storm'], 96: ['Thunderstorms, hail', 'storm'], 99: ['Thunderstorms, hail', 'storm']
+};
+const WX_ICONS = {
+  sun: '<circle cx="12" cy="12" r="4.2" fill="#F6C453" stroke="#E2A93B"/><path stroke="#E2A93B" d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/>',
+  partly: '<circle cx="9" cy="9" r="3.4" fill="#F6C453" stroke="#E2A93B"/><path stroke="#E2A93B" d="M9 2.8v1.4M2.8 9h1.4M4.6 4.6l1 1M13.4 4.6l-1 1"/><path fill="#fff" stroke="#8FA3B8" d="M8 19.5h9.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.4.9A3.1 3.1 0 0 0 8 19.5z"/>',
+  cloud: '<path fill="#fff" stroke="#8FA3B8" d="M7 19h10.5a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1A3.5 3.5 0 0 0 7 19z"/>',
+  fog: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path stroke="#8FA3B8" d="M4 17.5h16M6 20.5h12"/>',
+  drizzle: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path stroke="#5B8FC7" d="M9 17v1.2M13 17v1.2M17 17v1.2M11 20v1.2M15 20v1.2"/>',
+  rain: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path stroke="#3F79B8" d="M9 16.5l-1 3M13 16.5l-1 3M17 16.5l-1 3"/>',
+  snow: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path stroke="#7FA6CF" d="M9 17.5v3M7.7 19h2.6M15 17.5v3M13.7 19h2.6"/>',
+  storm: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path fill="#F6C453" stroke="#E2A93B" d="M12.5 14.5 10 18.5h2.5l-1 3.5 3.5-5h-2.5l1-2.5z"/>'
+};
+const wxIcon = (k) => `<svg class="wxi" viewBox="0 0 24 24" aria-hidden="true">${WX_ICONS[k] || WX_ICONS.cloud}</svg>`;
+const NOT_A_PLACE = /^(surprise|overnight travel|on the move|not booked yet)?$/i;
+
+/** Where the day starts. If we wake up in transit, use where we arrive. */
+function wxPlace(d) {
+  if (/^surprise$/i.test(d.from || '')) return { hidden: true };
+  const from = (d.from || '').trim(), to = (d.location || '').trim();
+  if (!NOT_A_PLACE.test(from)) return { name: from };
+  if (!NOT_A_PLACE.test(to)) return { name: to };
+  if (/^surprise$/i.test(to)) return { hidden: true };
+  return {};
+}
+
+function wxInner(d) {
+  const p = wxPlace(d);
+  if (p.hidden) return `<div class="wxbox muted">${icon('gift')}<span>Weather appears with the surprise</span></div>`;
+  if (!p.name) return '';
+  const w = S.wx[d.date];
+  if (w && w.place === p.name) {
+    const [desc, kind] = WX_CODES[w.code] || ['', 'cloud'];
+    return `<div class="wxbox">${wxIcon(kind)}<div class="wxt"><div class="wxd">${esc(desc)}</div><div class="wxp">${esc(w.label || p.name)}</div></div>
+      <div class="wxr"><span class="lo">${Math.round(w.lo)}\u00b0</span><span class="sep">/</span><span class="hi">${Math.round(w.hi)}\u00b0C</span><div class="wxl">low / high</div></div></div>`;
+  }
+  const ahead = daysBetween(todayISO(), d.date);
+  if (ahead > 15) return `<div class="wxbox muted">${wxIcon('partly')}<span>Forecast for ${esc(p.name)} from ${fmtDM(addDaysISO(d.date, -15))}</span></div>`;
+  if (ahead < -2) return '';
+  return `<div class="wxbox muted">${wxIcon('cloud')}<span>${navigator.onLine ? 'Loading forecast\u2026' : 'No forecast saved yet'}</span></div>`;
+}
+function addDaysISO(iso, n) { const d = ymd(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+function updateWxDom() {
+  const data = view(); if (!data) return;
+  data.days.forEach(d => { const el = document.querySelector(`[data-wx="${d.date}"]`); if (el) el.innerHTML = wxInner(d); });
+}
+
+async function geocode(name) {
+  const key = name.toLowerCase();
+  const overrides = CFG.PLACE_OVERRIDES || {};
+  const over = overrides[name] || overrides[Object.keys(overrides).find(k => k.toLowerCase() === key) || ''];
+  if (over) return over;
+  if (S.geo[key]) return S.geo[key];
+  const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(name));
+  const j = await r.json();
+  const g = j.results && j.results[0];
+  if (!g) { S.geo[key] = { none: true }; return S.geo[key]; }
+  S.geo[key] = { lat: g.latitude, lon: g.longitude, label: g.name + (g.country ? ', ' + g.country : '') };
+  return S.geo[key];
+}
+
+let wxBusy = false;
+async function refreshWeather(force = false) {
+  const data = view();
+  if (wxBusy || !data || !navigator.onLine) return;
+  if (!force && Date.now() - S.wxFetchedAt < 2 * 3600 * 1000 && data.days.every(d => !wxPlace(d).name || S.wx[d.date] || daysBetween(todayISO(), d.date) > 15)) { updateWxDom(); return; }
+  wxBusy = true;
+  try {
+    const t = todayISO(), lo = addDaysISO(t, -2), hi = addDaysISO(t, 15);
+    const byPlace = {};
+    data.days.forEach(d => {
+      const p = wxPlace(d);
+      if (p.name && d.date >= lo && d.date <= hi) (byPlace[p.name] = byPlace[p.name] || []).push(d.date);
+    });
+    for (const [name, dates] of Object.entries(byPlace)) {
+      try {
+        const g = await geocode(name); if (!g || g.none) continue;
+        dates.sort();
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&start_date=${dates[0]}&end_date=${dates[dates.length - 1]}`;
+        const j = await (await fetch(url)).json();
+        const dd = j.daily; if (!dd) continue;
+        dd.time.forEach((date, k) => {
+          if (!dates.includes(date) || dd.temperature_2m_min[k] == null) return;
+          S.wx[date] = { place: name, label: g.label, code: dd.weather_code[k], lo: dd.temperature_2m_min[k], hi: dd.temperature_2m_max[k], at: Date.now() };
+        });
+      } catch (e) { console.warn('weather', name, e); }
+    }
+    S.wxFetchedAt = Date.now();
+    await db.set('kv', 'wx', S.wx); await db.set('kv', 'geo', S.geo); await db.set('kv', 'wxFetchedAt', S.wxFetchedAt);
+  } finally { wxBusy = false; updateWxDom(); }
+}
+
+/* ================================================================== */
 /* Rendering                                                           */
 /* ================================================================== */
 const app = () => $('#app');
@@ -328,6 +433,7 @@ function renderMain(keepPosition = false) {
   $('#menuBtn').addEventListener('click', openMenu);
   $('#status').addEventListener('click', () => sync());
   $('#exitPreview')?.addEventListener('click', () => { S.preview = null; renderMain(true); });
+  refreshWeather();
   pager.addEventListener('click', onPagerClick);
 }
 
@@ -378,6 +484,7 @@ function dayPanel(data, d, i, today) {
   const anytime = evs.filter(e => !timed.includes(e));
 
   return `<section class="day" data-date="${d.date}">
+    <div class="wx" data-wx="${d.date}">${wxInner(d)}</div>
     <div class="dayhead">
       <div class="date">${fmtLong(d.date)}</div>
       <div class="where">${where}</div>
@@ -763,9 +870,12 @@ async function init() {
     S.data = await db.get('kv', 'data');
     S.lastSync = await db.get('kv', 'lastSync');
     S.cached = new Set(await db.keys('files'));
+    S.wx = (await db.get('kv', 'wx')) || {};
+    S.geo = (await db.get('kv', 'geo')) || {};
+    S.wxFetchedAt = (await db.get('kv', 'wxFetchedAt')) || 0;
   } catch (e) { console.warn(e); }
 
-  window.addEventListener('online', () => sync({ quiet: true }));
+  window.addEventListener('online', () => { sync({ quiet: true }); refreshWeather(true); });
   window.addEventListener('offline', () => setStatus('offline'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
