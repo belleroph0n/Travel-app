@@ -17,6 +17,7 @@ var CONFIG = {
   HOME_TZ: 'Pacific/Auckland',
   TRAVEL_SHEET: 'Flights and Accommodation',
   PLANS_SHEET: 'Plans',
+  LOUNGES_SHEET: 'Airport Lounges',
   REVEAL_HOURS: 24,
   DEFAULT_CHECKIN: '15:00',
   MAX_FAILS: 10,
@@ -115,6 +116,7 @@ function readSources_() {
   return {
     travel: readCells_(ss.getSheetByName(CONFIG.TRAVEL_SHEET)),
     plans: readCells_(ss.getSheetByName(CONFIG.PLANS_SHEET)),
+    lounges: readCells_(ss.getSheetByName(CONFIG.LOUNGES_SHEET)),
     files: files
   };
 }
@@ -338,11 +340,23 @@ function buildTrip(src, nowMs, viewer) {
       var rest = info.slice(seg.index + seg[0].length).trim();
       if (rest) t.description = rest;
     } else {
-      var tm = info.match(/\b(\d{4})\b/);
-      t.time = tm ? parseTime(tm[1]) : null;
-      t.description = info;
+      // e.g. "Eurostar 9133 - Brussels Midi / Zuid 1257 - London St Pancras Int'l 1357"
+      var parts = info.split(/\s+-\s+/);
+      var dep = parts.length >= 3 && parts[1].match(/^(.*\S)\s+(\d{3,4})$/);
+      var arr = parts.length >= 3 && parts[2].match(/^(.*\S)\s+(\d{3,4})(?:\s*\+\s*(\d))?$/);
+      if (dep && arr && parseTime(dep[2]) && parseTime(arr[2])) {
+        t.service = parts[0].trim();
+        t.from = dep[1]; t.to = arr[1];
+        t.time = parseTime(dep[2]); t.arrive = parseTime(arr[2]);
+        t.arriveDate = addDays(date, Number(arr[3] || 0));
+      } else {
+        var tm = info.match(/(?:^|\s)(\d{4})(?:\s|\)|$)/);
+        t.time = tm ? parseTime(tm[1]) : null;
+        t.description = info;
+      }
     }
-    if (!t.time && t.ref) warnings.push('Row ' + (r + 1) + ': "' + detail + '" has a booking ref but no time I can read.');
+    t.anytime = !t.time && /any\s?time/i.test(info + ' ' + detail);
+    if (!t.time && t.ref && !t.anytime) warnings.push('Row ' + (r + 1) + ': "' + detail + '" has a booking ref but no time I can read.');
     t.files = collectFiles(cell(r, T.link), id, r + 1);
     travels.push(t);
   }
@@ -484,6 +498,42 @@ function buildTrip(src, nowMs, viewer) {
     p.tz = tz;
     p.startsAt = zonedToUtc(p.date, p.time || '00:00', tz);
   });
+  // ---- airport lounges, attached to the flight they're for
+  var lrows = src.lounges || [];
+  if (lrows.length) {
+    var lh = lrows[0];
+    var LG = {
+      date: headerIndex_(lh, [/date/i], 0), secret: headerIndex_(lh, [/^secret/i], 1),
+      airport: headerIndex_(lh, [/^airport$/i], 2), type: headerIndex_(lh, [/^type$/i], 3),
+      flight: headerIndex_(lh, [/flight/i], 4), name: headerIndex_(lh, [/^lounge$/i], 6),
+      hours: headerIndex_(lh, [/^hours$/i], 7), location: headerIndex_(lh, [/^location$/i], 8),
+      link: headerIndex_(lh, [/^link$/i], 9), notes: headerIndex_(lh, [/^notes$/i], 10)
+    };
+    var lc = function (r, c) { return (lrows[r] && lrows[r][c]) || { v: '', links: [] }; };
+    var svc = function (s) { var m = String(s || '').match(/^\s*([A-Z0-9]{2}\s?\d{1,4})\b/i); return m ? m[1].replace(/\s/g, '').toUpperCase().replace(/^([A-Z0-9]{2})0+/, '$1') : ''; };
+    for (r = 1; r < lrows.length; r++) {
+      date = parseDMY(lc(r, LG.date).v);
+      var lname = lc(r, LG.name).v.trim();
+      if (!date || !lname || /^not applicable$|^n\/?a$|^none$/i.test(lname)) continue;
+      var fl = lc(r, LG.flight).v, code = svc(fl);
+      var fromCode = (fl.match(/([A-Z]{3})\s+\d{3,4}\s*>/) || [])[1];
+      var flight = travels.filter(function (x) { return x.date === date && code && svc(x.service) === code; })[0]
+        || travels.filter(function (x) { return x.date === date && fromCode && x.from === fromCode; })[0];
+      if (!flight) { warnings.push('Airport Lounges row ' + (r + 1) + ': couldn\u2019t match "' + fl.replace(/\s+/g, ' ').trim() + '" on ' + lc(r, LG.date).v + ' to a flight.'); continue; }
+      var lk = lc(r, LG.link).links[0];
+      var lid = lk ? driveId_(lk.url) : null;
+      var lounge = {
+        name: lname, airport: lc(r, LG.airport).v.trim(),
+        type: lc(r, LG.type).v.split('\n').map(function (x) { return x.trim(); }).filter(String).join(' \u00b7 '),
+        hours: fmtHours_(lc(r, LG.hours).v), location: lc(r, LG.location).v.trim(),
+        url: lk && !lid && /^https?:\/\//i.test(lk.url) ? lk.url : '',
+        notes: lc(r, LG.notes).v.trim(), secret: isSecret_(lc(r, LG.secret).v), files: []
+      };
+      if (lid && src.files[lid]) { lounge.files = [{ id: lid, label: '' }]; fileRefs.push({ id: lid, itemId: flight.id }); }
+      (flight.lounges = flight.lounges || []).push(lounge);
+    }
+  }
+
   var items = [].concat(travels, stays, plans);
   items.forEach(function (x) {
     x.revealAt = x.secret ? x.startsAt - revealMs : null;
@@ -551,6 +601,13 @@ function buildTrip(src, nowMs, viewer) {
       o[k] = x[k];
     });
     if (viewer === 'alex') o.secret = false;
+    if (o.lounges) {
+      var loungeHidden = viewer === 'alex' && nowMs < x.startsAt - revealMs;
+      o.lounges = o.lounges.filter(function (l) { return !(l.secret && loungeHidden); }).map(function (l) {
+        var c = {}; Object.keys(l).forEach(function (k) { if (!(viewer === 'alex' && k === 'secret')) c[k] = l[k]; }); return c;
+      });
+      if (!o.lounges.length) delete o.lounges;
+    }
     // On items that aren't secret, "Note for Alex" is an ordinary note both travellers see.
     if (!x.secret && x.alexNote && o.notes && o.notes.indexOf(x.alexNote) < 0) o.notes = o.notes.concat(x.alexNote);
     return o;
@@ -576,6 +633,14 @@ function buildTrip(src, nowMs, viewer) {
     files: files,
     warnings: viewer === 'dan' ? warnings.filter(function (w, i, a) { return a.indexOf(w) === i; }) : []
   };
+}
+
+/** "0430-0030" -> "04:30\u201300:30"; anything else (e.g. opening hours by weekday) is kept as written. */
+function fmtHours_(v) {
+  v = String(v || '').trim();
+  var m = v.match(/^(\d{3,4})\s*-\s*(\d{3,4})$/);
+  if (m && parseTime(m[1]) && parseTime(m[2])) return parseTime(m[1]) + '\u2013' + parseTime(m[2]);
+  return v;
 }
 
 function stayLabel_(s) { return s.agent ? s.name + ' (' + s.agent + ')' : s.name; }

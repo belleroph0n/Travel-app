@@ -192,3 +192,9 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
   opacity: 0; pointer-events: none; transition: .2s; z-index: 40;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.lounge-item { padding: 14px 0; border-top: 1px solid var(--line); }
+.lounge-item:first-of-type { border-top: 0; }
+details { margin-top: 8px; }
+details summary { color: var(--blue-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
+button.card { font: inherit; color: inherit; }

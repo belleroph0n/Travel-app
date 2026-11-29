@@ -110,6 +110,24 @@ Restaurants, gigs, tours and so on. Row 1 headings:
 | `Note for Alex (shown while secret)` | `Dress up a bit` |
 | `Website` | optional, e.g. `https://example.com`. Shown as a Website button (needs internet) |
 
+### Tab 3: `Airport Lounges` (optional)
+
+One row per lounge. The app shows a lounge card just before the matching flight, and tapping it shows hours, location, conditions and a link.
+
+| Heading | Example |
+|---|---|
+| `Travel date` | `10/12/26` (the flight's date) |
+| `Secret (Y/N)` | `Y` / `N` |
+| `Airport` | `Auckland` |
+| `Type` | `Stopover 6 hours (1355-1955)` or `Departure` |
+| `Outbound flight` | copy the flight's route text, e.g. `NZ8 - AKL 1955 > SFO 1105`. It's matched on the flight number and date |
+| `Reference / Carrier` | not used |
+| `Lounge` | `Strata Lounge` (`Not applicable` rows are skipped) |
+| `Hours` | `0430-0030`, or opening hours by weekday as free text |
+| `Location` | free text |
+| `Link` | e.g. the Priority Pass page |
+| `Notes` | conditions (shown under "Conditions") |
+
 Any other tabs are ignored.
 
 ### Tickets and confirmations

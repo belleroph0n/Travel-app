@@ -62,6 +62,7 @@ const daysBetween = (a, b) => Math.round((ymd(b) - ymd(a)) / 86400000);
 const rowNo = (id) => parseInt(String(id).replace(/\D/g, ''), 10) || 0;
 
 const ICONS = {
+  cup: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c0 1 1 1.5 1 2.5M12 3.5c0 1 1 1.5 1 2.5"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.7 2.5 14.3 0 17M12 3.5c-2.5 2.7-2.5 14.3 0 17"/>',
   flight: '<path d="M10.5 13.5 3 11l1.5-1.5 8 1 4.5-4.5c.8-.8 2.2-.8 3 0s.8 2.2 0 3L15.5 13.5l1 8L15 23l-2.5-7.5L9 19v2.5L7.5 23 6 18l-5-1.5L2.5 15H5z" transform="scale(.92) translate(1 -1)"/>',
@@ -225,6 +226,11 @@ function eventsFor(data, date) {
     last = Math.max(last, end, sort);
   });
 
+  // airport lounges, just before their flight
+  travelToday.filter(t => t.lounges && t.lounges.length && t.time).forEach(t => {
+    ev.push({ type: 'lounge', item: t, sort: t.startsAt - 1000, time: null });
+  });
+
   // plans
   items.filter(i => i.kind === 'plan' && i.date === date).forEach(p => {
     ev.push({ type: 'plan', item: p, sort: p.time ? p.startsAt : Number.MAX_SAFE_INTEGER - 1, time: p.time });
@@ -368,7 +374,7 @@ function dayPanel(data, d, i, today) {
   }
   if (isFocus) pre += deadlinesCard(data, 3);
 
-  const timed = evs.filter(e => e.time || e.type === 'travel' || e.type === 'checkout' || e.type === 'checkin' || e.type === 'arrive');
+  const timed = evs.filter(e => e.time || e.type === 'travel' || e.type === 'checkout' || e.type === 'checkin' || e.type === 'arrive' || e.type === 'lounge');
   const anytime = evs.filter(e => !timed.includes(e));
 
   return `<section class="day" data-date="${d.date}">
@@ -404,6 +410,14 @@ function eventRow(data, e) {
   }
   if (e.type === 'checkin') return `<div class="ev">${timeCol(e)}${stayCard(it, 'Check in', !e.time && e.from ? `Check-in from ${e.from}` : '')}</div>`;
   if (e.type === 'travel') return `<div class="ev">${timeCol(e)}${travelCard(it)}</div>`;
+  if (e.type === 'lounge') {
+    const ls = it.lounges, where = ls[0].airport || it.from, kind = (ls[0].type || '').split(' \u00b7 ');
+    return `<div class="ev"><div class="t"></div><button class="card tap lounge" data-lounge="${esc(it.id)}" style="text-align:left;width:100%">
+      <div class="title">${icon('cup')}<span class="grow">${ls.length > 1 ? 'Lounges' : 'Lounge'} \u00b7 ${esc(where)}</span><span class="chev">${icon('chev')}</span></div>
+      <div class="sub">${ls.map(l => esc(l.name)).join(' \u00b7 ')}</div>
+      ${kind[0] ? `<div class="tags"><span class="tag">${esc(kind.join(' '))}</span></div>` : ''}
+    </button></div>`;
+  }
   return `<div class="ev">${timeCol(e)}${planCard(it)}</div>`;
 }
 
@@ -434,7 +448,8 @@ function travelCard(t) {
   const route = t.from
     ? `<div class="route"><b>${esc(t.from)}</b> ${esc(t.time || '')}<span class="arrow">→</span><b>${esc(t.to)}</b> ${esc(t.arrive || '')}${t.arriveDate && t.arriveDate !== t.date ? ` <span class="tag">+${daysBetween(t.date, t.arriveDate)} day</span>` : ''}</div>`
     : (t.description ? `<div class="sub">${esc(t.description)}</div>` : '');
-  const flexible = !t.time && !t.ref ? '<div class="tags"><span class="tag">Flexible · not booked</span></div>' : '';
+  const flexible = t.anytime ? '<div class="tags"><span class="tag">Any-time ticket</span></div>'
+    : !t.time && !t.ref ? '<div class="tags"><span class="tag">Flexible · not booked</span></div>' : '';
   const sub = [t.service, t.carrier].filter(Boolean).join(' · ');
   const hasMore = t.baggage || t.notes.length || (t.description && t.from);
   return `<div class="card${hasMore ? ' tap' : ''}" ${hasMore ? 'data-toggle' : ''}>
@@ -548,6 +563,7 @@ function onPagerClick(e) {
   const w = e.target.closest('a[data-web]');
   if (w && !navigator.onLine) { e.preventDefault(); return toast('Website needs internet'); }
   if (e.target.closest('a')) return;
+  const lg = e.target.closest('[data-lounge]'); if (lg) return openLounges(lg.dataset.lounge);
   const tgl = e.target.closest('[data-toggle]'); if (tgl) tgl.classList.toggle('open');
 }
 
@@ -607,6 +623,27 @@ function openMenu() {
       Object.assign(S, { passcode: null, data: null, preview: null, lastSync: null, cached: new Set() });
       closeSheet(); renderLogin();
     }
+  });
+}
+
+function openLounges(id) {
+  const t = view().items.find(x => x.id === id); if (!t || !t.lounges) return;
+  const el = openSheet(`<h2>${t.lounges.length > 1 ? 'Lounges' : 'Lounge'} \u00b7 ${esc(t.lounges[0].airport || t.from)}</h2>
+    <div class="sub" style="color:var(--muted);margin:-6px 0 6px">Before ${esc(t.service || t.title)} at ${esc(t.time)}${t.lounges[0].type ? ' \u00b7 ' + esc(t.lounges[0].type) : ''}</div>
+    ${t.lounges.map(l => `<div class="lounge-item">
+      <div class="title" style="font-weight:650;font-size:17px">${esc(l.name)}</div>
+      ${l.hours ? `<dl class="kv" style="margin-top:6px"><dt>Hours</dt><dd style="white-space:pre-wrap">${esc(l.hours)}</dd>
+      ${l.location ? `<dt>Where</dt><dd>${esc(l.location)}</dd>` : ''}</dl>` : (l.location ? `<div class="note">${esc(l.location)}</div>` : '')}
+      ${l.notes ? `<details><summary>Conditions</summary><div class="note">${esc(l.notes)}</div></details>` : ''}
+      <div class="btnrow">
+        ${l.url ? `<a class="btn" data-web href="${esc(l.url)}" target="_blank" rel="noopener">${icon('globe')} ${/prioritypass/i.test(l.url) ? 'Priority Pass page' : 'Website'}</a>` : ''}
+        ${(l.files || []).map(f => `<button class="btn" data-doc="${esc(f.id)}">${icon('doc')} Document</button>`).join('')}
+      </div>
+    </div>`).join('')}`);
+  el.addEventListener('click', (e) => {
+    const w = e.target.closest('a[data-web]');
+    if (w && !navigator.onLine) { e.preventDefault(); return toast('Website needs internet'); }
+    const d = e.target.closest('[data-doc]'); if (d) openDoc(d.dataset.doc);
   });
 }
 
