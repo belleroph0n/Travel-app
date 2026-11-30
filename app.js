@@ -305,7 +305,7 @@ function wxInner(d) {
   if (w && w.place === p.name) {
     let [desc, kind] = WX_CODES[w.code] || ['', 'cloud'];
     if (LANG === 'yue') desc = WX_ZH[w.code] || desc;
-    return `<div class="wxbox">${wxIcon(kind)}<div class="wxt"><div class="wxd">${esc(desc)}</div><div class="wxp">${esc(w.label || p.name)}</div></div>
+    return `<div class="wxbox">${wxIcon(kind)}<div class="wxt"><div class="wxd">${esc(desc)}</div><div class="wxp">${esc(LANG === 'yue' ? zhCities(w.label || p.name) : (w.label || p.name))}</div></div>
       <div class="wxr"><span class="lo">${Math.round(w.lo)}\u00b0</span><span class="sep">/</span><span class="hi">${Math.round(w.hi)}\u00b0C</span><div class="wxl">${tr('low / high', '最低 / 最高')}</div></div></div>`;
   }
   const ahead = daysBetween(todayISO(), d.date);
@@ -602,8 +602,53 @@ function chip(d, i, today) {
   </button>`;
 }
 
+/* ---- Cantonese wording for common phrases in the sheet (titles, lounge types, event types, city names) ---- */
+const CITY_ZH = [
+  ['San Francisco', '三藩市'], ['New York', '紐約'], ['Newark', '紐瓦克'], ['Auckland', '奧克蘭'], ['Wellington', '威靈頓'],
+  ['London', '倫敦'], ['Heathrow', '希斯路'], ['Paddington', '柏靈頓'], ['St Pancras', '聖潘克拉斯'], ['Amsterdam', '阿姆斯特丹'],
+  ['Prague', '布拉格'], ['Cesky Krumlov', '克魯姆洛夫'], ['Munich', '慕尼黑'], ['Rothenburg ob der Tauber', '羅滕堡'],
+  ['Tallinn', '塔林'], ['Helsinki', '赫爾辛基'], ['Brussels', '布魯塞爾'], ['Bruges', '布魯日'], ['Ghent', '根特'],
+  ['Tokyo Narita', '東京成田'], ['Tokyo', '東京'], ['Osaka', '大阪'], ['Kyoto', '京都'], ['Syosset', '賽奧西特'],
+  ['New Zealand', '紐西蘭'], ['United States', '美國'], ['United Kingdom', '英國'], ['Czechia', '捷克'], ['Germany', '德國'],
+  ['Estonia', '愛沙尼亞'], ['Finland', '芬蘭'], ['Belgium', '比利時'], ['Japan', '日本']
+];
+const TYPE_ZH = { restaurant: '餐廳', concert: '音樂會', opera: '歌劇', sport: '體育', basketball: '籃球', football: '足球',
+  show: '表演', theatre: '劇場', theater: '劇場', tour: '導賞團', museum: '博物館', gig: '演唱會', ballet: '芭蕾舞', market: '市集',
+  departure: '出發', stopover: '轉機', arrival: '抵達', airport: '機場', ret: '還車',
+  monday: '星期一', tuesday: '星期二', wednesday: '星期三', thursday: '星期四', friday: '星期五', saturday: '星期六', sunday: '星期日' };
+function zhCities(text) {
+  let out = String(text || '');
+  CITY_ZH.forEach(([en, zh]) => { out = out.replace(new RegExp('\\b' + en.replace(/ /g, '\\s+') + '\\b', 'gi'), zh); });
+  return out;
+}
+function zhDuration(text) {
+  return text
+    .replace(/(\d+)\s*hours?\s*0\s*min(?:ute)?s?/gi, '$1個鐘')
+    .replace(/(\d+)\s*hours?\s*(\d+)\s*min(?:ute)?s?/gi, '$1個鐘$2分鐘')
+    .replace(/(\d+)\s*hours?/gi, '$1個鐘')
+    .replace(/(\d+)\s*min(?:ute)?s?/gi, '$1分鐘');
+}
+/** Translates sheet wording for the Cantonese view; anything it doesn't recognise stays as written. */
+function zh(text) {
+  if (LANG !== 'yue' || !text) return text || '';
+  let t = String(text).trim(), m;
+  if ((m = t.match(/^flight to (.+)$/i))) return '飛去' + zhCities(m[1]);
+  if ((m = t.match(/^train to (.+)$/i))) return '搭火車去' + zhCities(m[1]);
+  if ((m = t.match(/^bus to (.+)$/i))) return '搭巴士去' + zhCities(m[1]);
+  if ((m = t.match(/^(?:ferry|boat) to (.+)$/i))) return '搭船去' + zhCities(m[1]);
+  if ((m = t.match(/^drive to (.+)$/i))) return '揸車去' + zhCities(m[1]);
+  if (/^car (?:rental|hire)$/i.test(t)) return '租車';
+  if ((m = t.match(/^train from (.+?) to (.+)$/i))) return '由' + zhCities(m[1]) + '搭火車去' + zhCities(m[2]);
+  if ((m = t.match(/^(.+?) to (.+?)(\s*\(any\s?time\))?$/i)) && !/\d/.test(t)) return '由' + zhCities(m[1]) + '去' + zhCities(m[2]) + (m[3] ? '（任何時間）' : '');
+  t = zhDuration(t);
+  t = t.replace(/[A-Za-z]+/g, (w) => TYPE_ZH[w.toLowerCase()] || w);
+  t = t.replace(/\s*\(\s*([^)]*)\)/g, '（$1）');
+  return zhCities(t);
+}
+
 function placeLabel(n) {
   n = n || '';
+  if (LANG === 'yue' && !/^(surprise|overnight travel)$/i.test(n)) return zhCities(n);
   if (/^surprise$/i.test(n)) return tr('Surprise', '驚喜');
   if (/^overnight travel$/i.test(n)) return tr('Overnight travel', '過夜交通');
   return n;
@@ -664,9 +709,9 @@ function eventRow(data, e) {
   if (e.type === 'lounge') {
     const ls = it.lounges, where = ls[0].airport || it.from, kind = (ls[0].type || '').split(' \u00b7 ');
     return `<div class="ev"><div class="t"></div><button class="card k-travel tap lounge" data-lounge="${esc(it.id)}" style="text-align:left;width:100%">
-      <div class="title">${icon('cup')}<span class="grow">${tr(ls.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(where)}</span><span class="chev">${icon('chev')}</span></div>
+      <div class="title">${icon('cup')}<span class="grow">${tr(ls.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(placeLabel(where))}</span><span class="chev">${icon('chev')}</span></div>
       <div class="sub">${ls.map(l => esc(l.name)).join(' \u00b7 ')}</div>
-      ${kind[0] ? `<div class="tags"><span class="tag">${esc(kind.join(' '))}</span></div>` : ''}
+      ${kind[0] ? `<div class="tags"><span class="tag">${esc(zh(kind.join(' ')))}</span></div>` : ''}
     </button></div>`;
   }
   return `<div class="ev">${timeCol(e)}${planCard(it)}</div>`;
@@ -698,13 +743,13 @@ function refChip(ref) {
 function travelCard(t) {
   const route = t.from
     ? `<div class="route"><b>${esc(t.from)}</b> ${esc(t.time || '')}<span class="arrow">→</span><b>${esc(t.to)}</b> ${esc(t.arrive || '')}${t.arriveDate && t.arriveDate !== t.date ? ` <span class="tag">+${daysBetween(t.date, t.arriveDate)} day</span>` : ''}</div>`
-    : (t.description ? `<div class="sub">${esc(t.description)}</div>` : '');
+    : (t.description ? `<div class="sub">${esc(zh(t.description))}</div>` : '');
   const flexible = t.anytime ? `<div class="tags"><span class="tag">${tr('Any-time ticket', '任何時間都用得嘅車票')}</span></div>`
     : !t.time && !t.ref ? `<div class="tags"><span class="tag">${tr('Flexible · not booked', '時間彈性 · 未訂')}</span></div>` : '';
   const sub = [t.service, t.carrier].filter(Boolean).join(' · ');
   const hasMore = t.baggage || t.notes.length || (t.description && t.from);
   return `<div class="card k-travel${hasMore ? ' tap' : ''}" ${hasMore ? 'data-toggle' : ''}>
-    <div class="title">${icon(t.mode)}<span class="grow">${esc(t.title)}</span>${hasMore ? `<span class="chev">${icon('chev')}</span>` : ''}</div>
+    <div class="title">${icon(t.mode)}<span class="grow">${esc(zh(t.title))}</span>${hasMore ? `<span class="chev">${icon('chev')}</span>` : ''}</div>
     ${route}
     ${sub || t.ref ? `<div class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(sub)} ${refChip(t.ref)}</div>` : ''}
     ${flexible}
@@ -755,7 +800,7 @@ function stayCard(s, heading, extra = '') {
 
 function planCard(p) {
   return `<div class="card k-event">
-    <div class="title">${icon('star')}<span class="grow">${esc(p.title)}</span>${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}</div>
+    <div class="title">${icon('star')}<span class="grow">${esc(p.title)}</span>${p.type ? `<span class="tag">${esc(zh(p.type))}</span>` : ''}</div>
     ${p.time ? `<div class="sub">${esc(p.time)}${p.endTime ? '\u2013' + esc(p.endTime) : ''}</div>` : ''}
     ${addressBlock(p.title, p.address, p.localAddress, p.website)}
     ${p.notes.length ? `<div class="note">${p.notes.map(esc).join('\n')}</div>` : ''}
@@ -883,11 +928,11 @@ function openMenu() {
 
 function openLounges(id) {
   const t = view().items.find(x => x.id === id); if (!t || !t.lounges) return;
-  const el = openSheet(`<h2>${tr(t.lounges.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(t.lounges[0].airport || t.from)}</h2>
-    <div class="sub" style="color:var(--muted);margin:-6px 0 6px">${tr(`Before ${esc(t.service || t.title)} at ${esc(t.time)}`, `${esc(t.time)} ${esc(t.service || t.title)} 出發前`)}${t.lounges[0].type ? ' \u00b7 ' + esc(t.lounges[0].type) : ''}</div>
+  const el = openSheet(`<h2>${tr(t.lounges.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(placeLabel(t.lounges[0].airport || t.from))}</h2>
+    <div class="sub" style="color:var(--muted);margin:-6px 0 6px">${tr(`Before ${esc(t.service || t.title)} at ${esc(t.time)}`, `${esc(t.time)} ${esc(t.service || zh(t.title))} 出發前`)}${t.lounges[0].type ? ' \u00b7 ' + esc(zh(t.lounges[0].type)) : ''}</div>
     ${t.lounges.map(l => `<div class="lounge-item">
       <div class="title" style="font-weight:650;font-size:17px">${esc(l.name)}</div>
-      ${l.hours ? `<dl class="kv" style="margin-top:6px"><dt>${tr('Hours', '開放時間')}</dt><dd style="white-space:pre-wrap">${esc(l.hours)}</dd>
+      ${l.hours ? `<dl class="kv" style="margin-top:6px"><dt>${tr('Hours', '開放時間')}</dt><dd style="white-space:pre-wrap">${esc(zh(l.hours))}</dd>
       ${l.location ? `<dt>${tr('Where', '位置')}</dt><dd>${esc(l.location)}</dd>` : ''}</dl>` : (l.location ? `<div class="note">${esc(l.location)}</div>` : '')}
       ${l.notes ? `<details><summary>${tr('Conditions', '使用條件')}</summary><div class="note">${esc(l.notes)}</div></details>` : ''}
       <div class="btnrow">
