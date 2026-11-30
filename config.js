@@ -7,6 +7,11 @@ export const TRIP_NAME = 'Europe & Japan';
 // The traveller who gets surprises (signs in with ALEX_PASSCODE). Used in labels like "Preview Alex's view".
 export const SURPRISE_NAME = 'Alex';
 
+// Shown in Dan's menu as "Preview 阿爸阿媽's view". Signs in with PARENTS_PASSCODE; sees the app in Cantonese.
+export const PARENTS_NAME = '阿爸阿媽';
+// Trip name shown in the Cantonese view.
+export const TRIP_NAME_YUE = '歐洲同日本之旅';
+
 // Weather uses the city name for each day. If one shows the wrong place, pin it here, e.g.
 // 'Newark': { lat: 40.7357, lon: -74.1724, label: 'Newark, United States' },
 export const PLACE_OVERRIDES = {

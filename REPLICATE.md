@@ -161,6 +161,8 @@ Any other tabs are ignored.
    - `DAN_PASSCODE`: the passcode for the traveller who **sees everything** (keep this property name, whatever your name is).
    - `ALEX_PASSCODE`: the passcode for the traveller who **gets surprises**.
 
+   - Optional `PARENTS_PASSCODE`: a third login that sees the app in Cantonese, with surprises hidden like the second traveller, and no tickets, documents, booking references or deadlines. Its name in the menu and its trip name are `PARENTS_NAME` and `TRIP_NAME_YUE` in `config.js`.
+
    Use three or four words rather than a PIN. Click **Save script properties**.
 6. **Test:** choose `testBuild` in the toolbar's function menu and click **Run**.
    - Google will say **"Google hasn't verified this app"**. This is normal for your own scripts. Click **Advanced** (small grey link, bottom left), then **Go to … (unsafe)**.

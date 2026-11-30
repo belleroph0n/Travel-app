@@ -3,7 +3,8 @@
  *
  * Setup (once):
  *   1. Extensions > Apps Script in the sheet, paste this file over Code.gs.
- *   2. Project Settings > Script properties: add DAN_PASSCODE and ALEX_PASSCODE.
+ *   2. Project Settings > Script properties: add DAN_PASSCODE and ALEX_PASSCODE
+ *      (optional: PARENTS_PASSCODE for a Cantonese view with surprises hidden, no tickets or booking refs).
  *   3. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone.
  *   4. Copy the Web app URL (ends in /exec) into config.js in the app.
  *
@@ -41,7 +42,7 @@ function doPost(e) {
   if (fails >= CONFIG.MAX_FAILS) return json_({ ok: false, error: 'locked' });
 
   var props = PropertiesService.getScriptProperties();
-  var who = whoIs_(req.passcode, props.getProperty('DAN_PASSCODE'), props.getProperty('ALEX_PASSCODE'));
+  var who = whoIs_(req.passcode, props.getProperty('DAN_PASSCODE'), props.getProperty('ALEX_PASSCODE'), props.getProperty('PARENTS_PASSCODE'));
   if (!who) {
     cache.put('fails', String(fails + 1), CONFIG.LOCK_SECONDS);
     Utilities.sleep(800);
@@ -49,7 +50,7 @@ function doPost(e) {
   }
 
   var viewer = who;
-  if (who === 'dan' && req.preview === 'alex') viewer = 'alex';
+  if (who === 'dan' && (req.preview === 'alex' || req.preview === 'parents')) viewer = req.preview;
 
   var src = readSources_();
   var trip = buildTrip(src, new Date().getTime(), viewer);
@@ -89,10 +90,11 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function whoIs_(given, dan, alex) {
+function whoIs_(given, dan, alex, parents) {
   if (!given || typeof given !== 'string') return null;
   if (dan && safeEqual_(given, dan)) return 'dan';
   if (alex && safeEqual_(given, alex)) return 'alex';
+  if (parents && safeEqual_(given, parents)) return 'parents';
   return null;
 }
 
@@ -250,7 +252,7 @@ function headerIndex_(row, patterns, fallback) {
 /**
  * Builds the app's data from the sheet.
  * src = { travel: cells[][], plans: cells[][], files: {id: meta} }, cell = {v, links:[{url,label}]}
- * viewer = 'dan' | 'alex'
+ * viewer = 'dan' | 'alex' | 'parents' (both of the latter get surprises hidden)
  */
 function buildTrip(src, nowMs, viewer) {
   var warnings = [];
@@ -480,6 +482,7 @@ function buildTrip(src, nowMs, viewer) {
 
   // ---- start times and reveal times
   var revealMs = REVEAL_MS_();
+  var SV = viewer !== 'dan'; // sees surprises hidden
   travels.forEach(function (x) {
     var tz = AIRPORT_TZ[x.from] || (dayOf[x.date] ? dayOf[x.date].from.tz : CONFIG.HOME_TZ);
     x.tz = tz;
@@ -537,7 +540,7 @@ function buildTrip(src, nowMs, viewer) {
   var items = [].concat(travels, stays, plans);
   items.forEach(function (x) {
     x.revealAt = x.secret ? x.startsAt - revealMs : null;
-    x.hidden = viewer === 'alex' && x.secret && nowMs < x.revealAt;
+    x.hidden = SV && x.secret && nowMs < x.revealAt;
   });
   var byId = {}; items.forEach(function (x) { byId[x.id] = x; });
 
@@ -576,20 +579,20 @@ function buildTrip(src, nowMs, viewer) {
 
   // ---- shape output for the viewer
   var outDays = days.map(function (x) {
-    var n = x.night, hiddenNight = viewer === 'alex' && n.secret && (!n.stay || byId[n.stay].hidden);
-    var hiddenFrom = viewer === 'alex' && x.from.secret && (!x.from.stay || byId[x.from.stay].hidden);
+    var n = x.night, hiddenNight = SV && n.secret && (!n.stay || byId[n.stay].hidden);
+    var hiddenFrom = SV && x.from.secret && (!x.from.stay || byId[x.from.stay].hidden);
     return {
       date: x.date,
       from: hiddenFrom ? 'Surprise' : x.from.location,
       location: hiddenNight ? 'Surprise' : n.location,
-      stayId: n.stay && !(viewer === 'alex' && byId[n.stay].hidden) ? n.stay : (n.stay ? 'surprise-' + n.stay : null),
+      stayId: n.stay && !(SV && byId[n.stay].hidden) ? n.stay : (n.stay ? 'surprise-' + n.stay : null),
       transit: !!n.transit, home: !!n.home, surprise: hiddenNight
     };
   });
 
   var outItems = items.map(function (x) {
     if (x.hidden) {
-      var ph = { id: x.id, kind: x.kind, date: x.date, time: x.kind === 'stay' ? x.checkIn.time : x.time, startsAt: x.startsAt, surprise: true, note: x.alexNote, revealAt: x.revealAt };
+      var ph = { id: x.id, kind: x.kind, date: x.date, time: x.kind === 'stay' ? x.checkIn.time : x.time, startsAt: x.startsAt, surprise: true, note: viewer === 'alex' ? x.alexNote : '', revealAt: x.revealAt };
       if (x.kind === 'plan') ph.endTime = x.endTime;
       if (x.kind === 'stay') { ph.checkIn = x.checkIn; ph.checkOut = x.checkOut; ph.checkOutAt = x.checkOutAt; ph.firstNight = x.firstNight; ph.lastNight = x.lastNight; }
       return ph;
@@ -597,26 +600,31 @@ function buildTrip(src, nowMs, viewer) {
     var o = {};
     Object.keys(x).forEach(function (k) {
       if (['hidden', 'row', 'tz'].indexOf(k) >= 0) return;
-      if (viewer === 'alex' && (k === 'alexNote' || k === 'secret' || k === 'revealAt')) return;
+      if (SV && (k === 'alexNote' || k === 'secret' || k === 'revealAt')) return;
       o[k] = x[k];
     });
-    if (viewer === 'alex') o.secret = false;
+    if (SV) o.secret = false;
     if (o.lounges) {
-      var loungeHidden = viewer === 'alex' && nowMs < x.startsAt - revealMs;
+      var loungeHidden = SV && nowMs < x.startsAt - revealMs;
       o.lounges = o.lounges.filter(function (l) { return !(l.secret && loungeHidden); }).map(function (l) {
-        var c = {}; Object.keys(l).forEach(function (k) { if (!(viewer === 'alex' && k === 'secret')) c[k] = l[k]; }); return c;
+        var c = {}; Object.keys(l).forEach(function (k) { if (!(SV && k === 'secret')) c[k] = l[k]; }); return c;
       });
       if (!o.lounges.length) delete o.lounges;
     }
     // On items that aren't secret, "Note for Alex" is an ordinary note both travellers see.
     if (!x.secret && x.alexNote && o.notes && o.notes.indexOf(x.alexNote) < 0) o.notes = o.notes.concat(x.alexNote);
+    if (viewer === 'parents') {
+      // no tickets, documents or booking references
+      delete o.ref; o.files = []; o.wallet = false;
+      if (o.lounges) o.lounges.forEach(function (l) { l.files = []; });
+    }
     return o;
   });
 
   var visibleIds = {}; outItems.forEach(function (x) { if (!x.surprise) visibleIds[x.id] = true; });
-  var outDeadlines = deadlines.filter(function (x) { return visibleIds[x.itemId]; });
+  var outDeadlines = viewer === 'parents' ? [] : deadlines.filter(function (x) { return visibleIds[x.itemId]; });
   var fileIds = {};
-  fileRefs.forEach(function (f) { if (visibleIds[f.itemId]) fileIds[f.id] = true; });
+  if (viewer !== 'parents') fileRefs.forEach(function (f) { if (visibleIds[f.itemId]) fileIds[f.id] = true; });
   var files = Object.keys(fileIds).map(function (id) {
     var m = src.files[id];
     return { id: id, name: m.name, mimeType: m.mimeType, size: m.size, modified: m.modified };
@@ -626,6 +634,7 @@ function buildTrip(src, nowMs, viewer) {
     version: 1,
     generatedAt: nowMs,
     viewer: viewer,
+    lang: viewer === 'parents' ? 'yue' : 'en',
     start: start, end: end,
     days: outDays,
     items: outItems,

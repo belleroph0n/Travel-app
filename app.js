@@ -46,15 +46,22 @@ const $ = (sel, el = document) => el.querySelector(sel);
 /* Helpers                                                             */
 /* ================================================================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let LANG = 'en';
+const tr = (en, zh) => (LANG === 'yue' ? zh : en);
+function setLang(data) { LANG = (data && data.lang) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
+const PARENTS_NAME = CFG.PARENTS_NAME || '阿爸阿媽';
+const WDZ = ['日', '一', '二', '三', '四', '五', '六'];
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ymd = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
-const fmtLong = (iso) => { const d = ymd(iso); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`; };
-const fmtShort = (iso) => { const d = ymd(iso); return `${WD[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MO[d.getUTCMonth()].slice(0, 3)}`; };
-const fmtDM = (iso) => { const d = ymd(iso); return `${d.getUTCDate()} ${MO[d.getUTCMonth()].slice(0, 3)}`; };
+const fmtLong = (iso) => { const d = ymd(iso); return LANG === 'yue' ? `${d.getUTCMonth() + 1}月${d.getUTCDate()}日 星期${WDZ[d.getUTCDay()]}` : `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`; };
+const fmtShort = (iso) => { const d = ymd(iso); return LANG === 'yue' ? `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${WDZ[d.getUTCDay()]}）` : `${WD[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MO[d.getUTCMonth()].slice(0, 3)}`; };
+const fmtDM = (iso) => { const d = ymd(iso); return LANG === 'yue' ? `${d.getUTCMonth() + 1}月${d.getUTCDate()}日` : `${d.getUTCDate()} ${MO[d.getUTCMonth()].slice(0, 3)}`; };
 const fmtInstant = (ms) => {
   const d = new Date(ms);
-  return `${WD[d.getDay()].slice(0, 3)} ${d.getDate()} ${MO[d.getMonth()].slice(0, 3)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (LANG === 'yue') return `${d.getMonth() + 1}月${d.getDate()}日（${WDZ[d.getDay()]}）${hm}`;
+  return `${WD[d.getDay()].slice(0, 3)} ${d.getDate()} ${MO[d.getMonth()].slice(0, 3)}, ${hm}`;
 };
 const fmtClock = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -103,7 +110,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
 }
 async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Couldn’t copy'); }
+  try { await navigator.clipboard.writeText(text); toast(tr('Copied', '複製咗')); } catch { toast(tr('Couldn’t copy', '複製唔到')); }
 }
 
 /* ================================================================== */
@@ -130,15 +137,16 @@ let syncing = false;
 async function sync({ quiet = false } = {}) {
   if (syncing || !S.passcode) return;
   if (!navigator.onLine) { setStatus('offline'); return; }
-  syncing = true; setStatus('busy', 'Updating…');
+  syncing = true; setStatus('busy', tr('Updating…', '更新緊…'));
   try {
     const r = await api({ action: 'data', passcode: S.passcode });
     if (!r.ok) {
-      if (r.error === 'wrong_passcode') { setStatus('error', 'Passcode no longer works'); toast('The passcode has changed. Sign in again.'); }
-      else if (r.error === 'locked') setStatus('error', 'Too many tries, wait 15 min');
-      else setStatus('error', 'Couldn’t update');
+      if (r.error === 'wrong_passcode') { setStatus('error', tr('Passcode no longer works', '密碼用唔到喇')); toast(tr('The passcode has changed. Sign in again.', '密碼改咗，請重新登入。')); }
+      else if (r.error === 'locked') setStatus('error', tr('Too many tries, wait 15 min', '試得太多次，等15分鐘'));
+      else setStatus('error', tr('Couldn’t update', '更新唔到'));
       return;
     }
+    setLang(S.preview || r);
     const changed = !S.data || JSON.stringify({ ...S.data, generatedAt: 0 }) !== JSON.stringify({ ...r, generatedAt: 0 });
     S.data = r; S.lastSync = Date.now();
     await db.set('kv', 'data', r); await db.set('kv', 'lastSync', S.lastSync);
@@ -147,7 +155,7 @@ async function sync({ quiet = false } = {}) {
     refreshRates();
     await syncFiles(r.files);
   } catch (e) {
-    setStatus(navigator.onLine ? 'error' : 'offline', e.message === 'not_configured' ? 'App not set up yet' : undefined);
+    setStatus(navigator.onLine ? 'error' : 'offline', e.message === 'not_configured' ? tr('App not set up yet', '未設定好') : undefined);
     if (!quiet && e.message !== 'not_configured') console.warn(e);
   } finally { syncing = false; }
 }
@@ -163,7 +171,7 @@ async function syncFiles(list) {
   }
   let n = 0;
   for (const f of todo) {
-    n++; setStatus('busy', `Saving documents ${n}/${todo.length}`);
+    n++; setStatus('busy', tr(`Saving documents ${n}/${todo.length}`, `儲存文件 ${n}/${todo.length}`));
     try {
       const r = await api({ action: 'file', passcode: S.passcode, fileId: f.id });
       if (r.ok) await db.set('files', f.id, { blob: b64ToBlob(r.data, r.mimeType), name: r.name, mimeType: r.mimeType, modified: f.modified });
@@ -180,15 +188,15 @@ function setStatus(kind, text) {
   el.innerHTML = `<span class="dot"></span>${esc(pillLabel())}`;
 }
 function pillLabel() {
-  if (S.status === 'busy') return 'Updating';
-  if (S.status === 'error') return 'Not updated';
-  if (S.status === 'offline') return 'Offline';
+  if (S.status === 'busy') return tr('Updating', '更新緊');
+  if (S.status === 'error') return tr('Not updated', '未更新');
+  if (S.status === 'offline') return tr('Offline', '離線');
   return S.lastSync ? fmtClock(S.lastSync) : '';
 }
 function statusLabel() {
   if (S.statusText) return S.statusText;
-  if (S.status === 'offline') return S.lastSync ? `Offline · ${fmtWhen(S.lastSync)}` : 'Offline';
-  return S.lastSync ? `Updated ${fmtWhen(S.lastSync)}` : 'Not updated yet';
+  if (S.status === 'offline') return S.lastSync ? `${tr('Offline', '離線')} · ${fmtWhen(S.lastSync)}` : tr('Offline', '離線');
+  return S.lastSync ? tr(`Updated ${fmtWhen(S.lastSync)}`, `${fmtWhen(S.lastSync)} 更新咗`) : tr('Not updated yet', '未更新過');
 }
 function fmtWhen(ms) {
   const d = new Date(ms), now = new Date();
@@ -252,7 +260,7 @@ function eventsFor(data, date) {
 /* Weather (Open-Meteo: free, no key). Saved on the phone for offline. */
 /* ================================================================== */
 const WX_CODES = {
-  0: ['Sunny', 'sun'], 1: ['Mostly sunny', 'sun'], 2: ['Partly cloudy', 'partly'], 3: ['Cloudy', 'cloud'],
+  0: ['Sunny', 'sun', '晴天'], 1: ['Mostly sunny', 'sun'], 2: ['Partly cloudy', 'partly'], 3: ['Cloudy', 'cloud'],
   45: ['Fog', 'fog'], 48: ['Freezing fog', 'fog'],
   51: ['Light drizzle', 'drizzle'], 53: ['Drizzle', 'drizzle'], 55: ['Heavy drizzle', 'drizzle'],
   56: ['Freezing drizzle', 'drizzle'], 57: ['Freezing drizzle', 'drizzle'],
@@ -273,6 +281,9 @@ const WX_ICONS = {
   snow: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path stroke="#7FA6CF" d="M9 17.5v3M7.7 19h2.6M15 17.5v3M13.7 19h2.6"/>',
   storm: '<path fill="#fff" stroke="#8FA3B8" d="M7 14h10.5a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6.9A3.2 3.2 0 0 0 7 14z"/><path fill="#F6C453" stroke="#E2A93B" d="M12.5 14.5 10 18.5h2.5l-1 3.5 3.5-5h-2.5l1-2.5z"/>'
 };
+const WX_ZH = { 0: '晴天', 1: '大致天晴', 2: '間中有雲', 3: '多雲', 45: '有霧', 48: '凍霧', 51: '微雨', 53: '毛毛雨', 55: '大毛毛雨', 56: '凍毛毛雨', 57: '凍毛毛雨',
+  61: '小雨', 63: '落雨', 65: '大雨', 66: '凍雨', 67: '凍雨', 71: '小雪', 73: '落雪', 75: '大雪', 77: '雪粒',
+  80: '有幾陣驟雨', 81: '驟雨', 82: '大驟雨', 85: '陣雪', 86: '大陣雪', 95: '雷暴', 96: '雷暴，落冰雹', 99: '雷暴，落冰雹' };
 const wxIcon = (k) => `<svg class="wxi" viewBox="0 0 24 24" aria-hidden="true">${WX_ICONS[k] || WX_ICONS.cloud}</svg>`;
 const NOT_A_PLACE = /^(surprise|overnight travel|on the move|not booked yet)?$/i;
 
@@ -288,18 +299,19 @@ function wxPlace(d) {
 
 function wxInner(d) {
   const p = wxPlace(d);
-  if (p.hidden) return `<div class="wxbox muted">${icon('gift')}<span>Weather appears with the surprise</span></div>`;
+  if (p.hidden) return `<div class="wxbox muted">${icon('gift')}<span>${tr('Weather appears with the surprise', '天氣會同驚喜一齊出現')}</span></div>`;
   if (!p.name) return '';
   const w = S.wx[d.date];
   if (w && w.place === p.name) {
-    const [desc, kind] = WX_CODES[w.code] || ['', 'cloud'];
+    let [desc, kind] = WX_CODES[w.code] || ['', 'cloud'];
+    if (LANG === 'yue') desc = WX_ZH[w.code] || desc;
     return `<div class="wxbox">${wxIcon(kind)}<div class="wxt"><div class="wxd">${esc(desc)}</div><div class="wxp">${esc(w.label || p.name)}</div></div>
-      <div class="wxr"><span class="lo">${Math.round(w.lo)}\u00b0</span><span class="sep">/</span><span class="hi">${Math.round(w.hi)}\u00b0C</span><div class="wxl">low / high</div></div></div>`;
+      <div class="wxr"><span class="lo">${Math.round(w.lo)}\u00b0</span><span class="sep">/</span><span class="hi">${Math.round(w.hi)}\u00b0C</span><div class="wxl">${tr('low / high', '最低 / 最高')}</div></div></div>`;
   }
   const ahead = daysBetween(todayISO(), d.date);
-  if (ahead > 15) return `<div class="wxbox muted">${wxIcon('partly')}<span>Forecast for ${esc(p.name)} from ${fmtDM(addDaysISO(d.date, -15))}</span></div>`;
+  if (ahead > 15) return `<div class="wxbox muted">${wxIcon('partly')}<span>${tr(`Forecast for ${esc(p.name)} from ${fmtDM(addDaysISO(d.date, -15))}`, `${fmtDM(addDaysISO(d.date, -15))}起有${esc(p.name)}天氣預報`)}</span></div>`;
   if (ahead < -2) return '';
-  return `<div class="wxbox muted">${wxIcon('cloud')}<span>${navigator.onLine ? 'Loading forecast\u2026' : 'No forecast saved yet'}</span></div>`;
+  return `<div class="wxbox muted">${wxIcon('cloud')}<span>${navigator.onLine ? tr('Loading forecast\u2026', '攞緊天氣預報\u2026') : tr('No forecast saved yet', '未有儲存天氣預報')}</span></div>`;
 }
 function addDaysISO(iso, n) { const d = ymd(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
@@ -357,6 +369,7 @@ async function refreshWeather(force = false) {
 /* Currency exchange (open.er-api.com: free, no key, daily rates)       */
 /* ================================================================== */
 const FX = { CZK: 'Czech koruna', EUR: 'Euro', GBP: 'British pound', JPY: 'Japanese yen', NZD: 'New Zealand dollar', USD: 'US dollar' };
+const FX_ZH = { CZK: '捷克克朗', EUR: '歐元', GBP: '英鎊', JPY: '日圓', NZD: '紐西蘭元', USD: '美元' };
 const FX_CODES = Object.keys(FX).sort();
 const COUNTRY_FX = [
   [/new zealand|wellington|auckland/i, 'NZD'], [/united states|\busa?\b|new york|newark|san francisco/i, 'USD'],
@@ -402,21 +415,21 @@ async function refreshRates() {
 }
 
 function fxUpdatedText() {
-  if (!S.fx) return navigator.onLine ? 'Getting rates\u2026' : 'Rates not downloaded yet. Connect to the internet once.';
+  if (!S.fx) return navigator.onLine ? tr('Getting rates\u2026', '攞緊匯率\u2026') : tr('Rates not downloaded yet. Connect to the internet once.', '未下載匯率，請連一次網。');
   const mins = (Date.now() - S.fx.fetchedAt) / 60000;
-  if (mins < 5) return 'Last updated just now';
-  if (mins < 60) return 'Last updated within the past hour';
+  if (mins < 5) return tr('Last updated just now', '啱啱更新');
+  if (mins < 60) return tr('Last updated within the past hour', '一個鐘內更新過');
   const d = new Date(S.fx.fetchedAt), p = (n) => String(n).padStart(2, '0');
-  return `Last updated ${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+  return `${tr('Last updated', '最後更新：')}${tr(' ', '')}${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
 }
 
 function openExchange() {
   let from = currentCurrency(), to = 'NZD', lastOut = 0;
-  const opts = (sel) => FX_CODES.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${c} \u00b7 ${FX[c]}</option>`).join('');
+  const opts = (sel) => FX_CODES.map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${c} \u00b7 ${tr(FX[c], FX_ZH[c])}</option>`).join('');
   const el = document.createElement('div');
   el.className = 'full fxscreen';
   el.innerHTML = `<header class="top">
-      <h1>Currency exchange calculator</h1>
+      <h1>${tr('Currency exchange calculator', '貨幣兌換計算機')}</h1>
       <button class="iconbtn" data-x aria-label="Close">${icon('close')}</button>
     </header>
     <div class="fxbody">
@@ -482,19 +495,19 @@ function renderLogin(msg = '') {
     <form class="login" id="login" autocomplete="off">
       <img src="icons/icon-192.png" alt="">
       <h1>${esc(TRIP_NAME)}</h1>
-      <p>Enter your passcode to load the trip. After that it works offline.</p>
-      <input id="pc" type="password" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Passcode" required>
-      <button class="btn primary" type="submit">Open</button>
+      <p>Enter your passcode to load the trip. After that it works offline.<br><span lang="zh-HK">輸入密碼載入行程，之後冇網都用得。</span></p>
+      <input id="pc" type="password" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Passcode · 密碼" required>
+      <button class="btn primary" type="submit">Open · 開啟</button>
       <div class="err" id="err">${esc(msg)}</div>
     </form>`;
   $('#login').addEventListener('submit', async (e) => {
     e.preventDefault();
     const pc = $('#pc').value.trim(); if (!pc) return;
-    const err = $('#err'); err.textContent = 'Checking…';
+    const err = $('#err'); err.textContent = 'Checking… · 檢查緊…';
     try {
       const r = await api({ action: 'data', passcode: pc });
-      if (!r.ok) { err.textContent = r.error === 'locked' ? 'Too many attempts. Try again in 15 minutes.' : 'That passcode didn’t work.'; return; }
-      S.passcode = pc; S.data = r; S.lastSync = Date.now();
+      if (!r.ok) { err.textContent = r.error === 'locked' ? 'Too many attempts. Try again in 15 minutes. · 試得太多次，15分鐘後再試。' : 'That passcode didn’t work. · 密碼唔啱。'; return; }
+      S.passcode = pc; S.data = r; S.lastSync = Date.now(); setLang(r);
       await db.set('kv', 'passcode', pc); await db.set('kv', 'data', r); await db.set('kv', 'lastSync', S.lastSync);
       try { await navigator.storage?.persist?.(); } catch {}
       renderMain();
@@ -515,6 +528,7 @@ function startIndex(data) {
 
 function renderMain(keepPosition = false) {
   const data = view(); if (!data) return renderLogin();
+  setLang(data);
   const prevDate = keepPosition && data.days[S.index] ? data.days[S.index].date : null;
   const t = todayISO();
   S._renderedFor = t;
@@ -523,12 +537,12 @@ function renderMain(keepPosition = false) {
   app().innerHTML = `
     <div class="shell">
       <header class="top">
-        <h1 id="titleBtn" title="Go to today">${esc(TRIP_NAME)}</h1>
-        <button class="todaybtn" id="fxBtn">Exchange</button>
+        <h1 id="titleBtn" title="Go to today">${esc(tr(TRIP_NAME, CFG.TRIP_NAME_YUE || TRIP_NAME))}</h1>
+        <button class="todaybtn" id="fxBtn">${tr('Exchange', '兌換')}</button>
         <button class="pill" id="status"><span class="dot"></span></button>
         <button class="iconbtn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
       </header>
-      ${S.preview ? `<div class="banner">${icon('eye')} Previewing ${esc(SURPRISE_NAME)}’s view right now <button id="exitPreview">Exit</button></div>` : ''}
+      ${S.preview ? `<div class="banner">${icon('eye')} Previewing ${esc(S.preview.viewer === 'parents' ? PARENTS_NAME : SURPRISE_NAME)}’s view right now <button id="exitPreview">Exit</button></div>` : ''}
       <nav class="strip" id="strip">${data.days.map((d, i) => chip(d, i, t)).join('')}</nav>
       <main class="pager" id="pager">${data.days.map((d, i) => dayPanel(data, d, i, t)).join('')}</main>
     </div>`;
@@ -554,7 +568,7 @@ function renderMain(keepPosition = false) {
   $('#fxBtn').addEventListener('click', openExchange);
   $('#menuBtn').addEventListener('click', openMenu);
   $('#status').addEventListener('click', () => sync());
-  $('#exitPreview')?.addEventListener('click', () => { S.preview = null; renderMain(true); });
+  $('#exitPreview')?.addEventListener('click', () => { S.preview = null; setLang(S.data); renderMain(true); });
   refreshWeather();
   refreshRates();
   pager.addEventListener('click', onPagerClick);
@@ -582,10 +596,17 @@ function chip(d, i, today) {
   const dt = ymd(d.date);
   const firstOfMonth = i === 0 || dt.getUTCDate() === 1;
   return `<button class="chip${d.date === today ? ' today' : ''}${d.surprise ? ' surprise' : ''}" data-i="${i}">
-    <div class="wd">${WD[dt.getUTCDay()].slice(0, 3)}</div>
+    <div class="wd">${LANG === 'yue' ? WDZ[dt.getUTCDay()] : WD[dt.getUTCDay()].slice(0, 3)}</div>
     <div class="dn">${dt.getUTCDate()}</div>
-    <div class="mo">${firstOfMonth ? MO[dt.getUTCMonth()].slice(0, 3) : ''}</div>
+    <div class="mo">${firstOfMonth ? (LANG === 'yue' ? `${dt.getUTCMonth() + 1}月` : MO[dt.getUTCMonth()].slice(0, 3)) : ''}</div>
   </button>`;
+}
+
+function placeLabel(n) {
+  n = n || '';
+  if (/^surprise$/i.test(n)) return tr('Surprise', '驚喜');
+  if (/^overnight travel$/i.test(n)) return tr('Overnight travel', '過夜交通');
+  return n;
 }
 
 function dayPanel(data, d, i, today) {
@@ -593,13 +614,13 @@ function dayPanel(data, d, i, today) {
   const isFocus = d.date === today || (today < data.start && i === 0);
   const travelled = d.from && d.location && d.from !== d.location;
   const where = travelled
-    ? `${esc(d.from || '')} <span style="color:var(--faint)">→</span> <b>${esc(d.location)}</b>`
-    : `<b>${esc(d.location || d.from || '')}</b>`;
+    ? `${esc(placeLabel(d.from))} <span style="color:var(--faint)">→</span> <b>${esc(placeLabel(d.location))}</b>`
+    : `<b>${esc(placeLabel(d.location || d.from))}</b>`;
 
   let pre = '';
   if (i === 0 && today < data.start) {
     const n = daysBetween(today, data.start);
-    pre += `<div class="card tonight" style="margin-bottom:12px"><div class="label">Countdown</div><div class="name">${n} day${n === 1 ? '' : 's'} to go</div></div>`;
+    pre += `<div class="card tonight" style="margin-bottom:12px"><div class="label">${tr('Countdown', '倒數')}</div><div class="name">${tr(`${n} day${n === 1 ? '' : 's'} to go`, `仲有 ${n} 日`)}</div></div>`;
   }
   if (isFocus) pre += deadlinesCard(data, 3);
 
@@ -611,21 +632,21 @@ function dayPanel(data, d, i, today) {
     <div class="dayhead">
       <div class="date">${fmtLong(d.date)}</div>
       <div class="where">${where}</div>
-      <div class="count">Day ${i + 1} of ${data.days.length}</div>
+      <div class="count">${tr(`Day ${i + 1} of ${data.days.length}`, `第 ${i + 1} 日（共 ${data.days.length} 日）`)}</div>
     </div>
     ${pre}
     <div class="timeline">
-      ${timed.length ? timed.map(e => eventRow(data, e)).join('') : '<div class="empty">Nothing booked. A free day.</div>'}
+      ${timed.length ? timed.map(e => eventRow(data, e)).join('') : `<div class="empty">${tr('Nothing booked. A free day.', '冇安排，自由活動。')}</div>`}
     </div>
-    ${anytime.length ? `<div class="section-label">Any time</div><div class="timeline">${anytime.map(e => eventRow(data, e)).join('')}</div>` : ''}
-    <div class="section-label">Tonight</div>
+    ${anytime.length ? `<div class="section-label">${tr('Any time', '任何時間')}</div><div class="timeline">${anytime.map(e => eventRow(data, e)).join('')}</div>` : ''}
+    <div class="section-label">${tr('Tonight', '今晚')}</div>
     ${tonightCard(data, d)}
   </section>`;
 }
 
 function timeCol(e) {
   if (!e.time) return '<div class="t"></div>';
-  const lbl = e.type === 'checkin' ? 'from' : e.type === 'checkout' ? 'by' : e.type === 'arrive' ? 'arrive' : e.item && e.item.endTime ? 'to ' + e.item.endTime : '';
+  const lbl = e.type === 'checkin' ? tr('from', '起') : e.type === 'checkout' ? tr('by', '前') : e.type === 'arrive' ? tr('arrive', '抵達') : e.item && e.item.endTime ? tr('to ', '至 ') + e.item.endTime : '';
   return `<div class="t">${esc(e.time)}${lbl ? `<small>${lbl}</small>` : ''}</div>`;
 }
 
@@ -633,17 +654,17 @@ function eventRow(data, e) {
   const it = e.item;
   if (it.surprise) return `<div class="ev">${timeCol(e)}${surpriseCard(e)}</div>`;
   if (e.type === 'checkout') {
-    return `<div class="ev">${timeCol(e)}<div class="card minor k-stay"><div class="title">${icon('out')}<span class="grow">Check out · ${esc(it.name)}${!e.time && e.by ? ` <span style="white-space:nowrap">(by ${esc(e.by)})</span>` : ''}</span></div></div></div>`;
+    return `<div class="ev">${timeCol(e)}<div class="card minor k-stay"><div class="title">${icon('out')}<span class="grow">${tr('Check out', '退房')} · ${esc(it.name)}${!e.time && e.by ? ` <span style="white-space:nowrap">${tr(`(by ${esc(e.by)})`, `（${esc(e.by)}前）`)}</span>` : ''}</span></div></div></div>`;
   }
   if (e.type === 'arrive') {
-    return `<div class="ev">${timeCol(e)}<div class="card minor k-travel"><div class="title">${icon('land')}<span class="grow">Arrive ${esc(it.to)}${it.service ? ' · ' + esc(it.service) : ''}</span></div></div></div>`;
+    return `<div class="ev">${timeCol(e)}<div class="card minor k-travel"><div class="title">${icon('land')}<span class="grow">${tr('Arrive', '抵達')} ${esc(it.to)}${it.service ? ' · ' + esc(it.service) : ''}</span></div></div></div>`;
   }
-  if (e.type === 'checkin') return `<div class="ev">${timeCol(e)}${stayCard(it, 'Check in', !e.time && e.from ? `Check-in from ${e.from}` : '')}</div>`;
+  if (e.type === 'checkin') return `<div class="ev">${timeCol(e)}${stayCard(it, tr('Check in', '入住'), !e.time && e.from ? tr(`Check-in from ${e.from}`, `${e.from} 起可以入住`) : '')}</div>`;
   if (e.type === 'travel') return `<div class="ev">${timeCol(e)}${travelCard(it)}</div>`;
   if (e.type === 'lounge') {
     const ls = it.lounges, where = ls[0].airport || it.from, kind = (ls[0].type || '').split(' \u00b7 ');
     return `<div class="ev"><div class="t"></div><button class="card k-travel tap lounge" data-lounge="${esc(it.id)}" style="text-align:left;width:100%">
-      <div class="title">${icon('cup')}<span class="grow">${ls.length > 1 ? 'Lounges' : 'Lounge'} \u00b7 ${esc(where)}</span><span class="chev">${icon('chev')}</span></div>
+      <div class="title">${icon('cup')}<span class="grow">${tr(ls.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(where)}</span><span class="chev">${icon('chev')}</span></div>
       <div class="sub">${ls.map(l => esc(l.name)).join(' \u00b7 ')}</div>
       ${kind[0] ? `<div class="tags"><span class="tag">${esc(kind.join(' '))}</span></div>` : ''}
     </button></div>`;
@@ -658,7 +679,7 @@ function secretTags(it) {
 }
 
 function walletButton(it) {
-  return it.wallet ? `<a class="btn pink" data-wallet href="shoebox://">${icon('wallet')} Open Wallet</a>` : '';
+  return it.wallet ? `<a class="btn pink" data-wallet href="shoebox://">${icon('wallet')} ${tr('Open Wallet', '打開 Wallet')}</a>` : '';
 }
 
 function docButtons(it) {
@@ -678,8 +699,8 @@ function travelCard(t) {
   const route = t.from
     ? `<div class="route"><b>${esc(t.from)}</b> ${esc(t.time || '')}<span class="arrow">→</span><b>${esc(t.to)}</b> ${esc(t.arrive || '')}${t.arriveDate && t.arriveDate !== t.date ? ` <span class="tag">+${daysBetween(t.date, t.arriveDate)} day</span>` : ''}</div>`
     : (t.description ? `<div class="sub">${esc(t.description)}</div>` : '');
-  const flexible = t.anytime ? '<div class="tags"><span class="tag">Any-time ticket</span></div>'
-    : !t.time && !t.ref ? '<div class="tags"><span class="tag">Flexible · not booked</span></div>' : '';
+  const flexible = t.anytime ? `<div class="tags"><span class="tag">${tr('Any-time ticket', '任何時間都用得嘅車票')}</span></div>`
+    : !t.time && !t.ref ? `<div class="tags"><span class="tag">${tr('Flexible · not booked', '時間彈性 · 未訂')}</span></div>` : '';
   const sub = [t.service, t.carrier].filter(Boolean).join(' · ');
   const hasMore = t.baggage || t.notes.length || (t.description && t.from);
   return `<div class="card k-travel${hasMore ? ' tap' : ''}" ${hasMore ? 'data-toggle' : ''}>
@@ -690,15 +711,15 @@ function travelCard(t) {
     ${docButtons(t)}
     ${secretTags(t)}
     ${hasMore ? `<div class="more"><dl class="kv">
-      ${t.description && t.from ? `<dt>Details</dt><dd>${esc(t.description)}</dd>` : ''}
-      ${t.baggage ? `<dt>Baggage</dt><dd>${esc(t.baggage)}</dd>` : ''}
-      ${t.notes.map(n => `<dt>Note</dt><dd>${esc(n)}</dd>`).join('')}
+      ${t.description && t.from ? `<dt>${tr('Details', '詳情')}</dt><dd>${esc(t.description)}</dd>` : ''}
+      ${t.baggage ? `<dt>${tr('Baggage', '行李')}</dt><dd>${esc(t.baggage)}</dd>` : ''}
+      ${t.notes.map(n => `<dt>${tr('Note', '備註')}</dt><dd>${esc(n)}</dd>`).join('')}
     </dl></div>` : ''}
   </div>`;
 }
 
 function webButton(url) {
-  return url ? `<a class="btn" data-web href="${esc(url)}" target="_blank" rel="noopener">${icon('globe')} Website</a>` : '';
+  return url ? `<a class="btn" data-web href="${esc(url)}" target="_blank" rel="noopener">${icon('globe')} ${tr('Website', '網站')}</a>` : '';
 }
 
 function addressBlock(name, address, local, website = '') {
@@ -706,8 +727,8 @@ function addressBlock(name, address, local, website = '') {
   const q = encodeURIComponent([name, address].filter(Boolean).join(', '));
   return `<div class="addr">${esc(address)}${local ? `<div class="local">${esc(local)}</div>` : ''}</div>
     <div class="btnrow">
-      ${local ? `<button class="btn pink" data-driver="${esc(local)}" data-driver-en="${esc(address)}">${icon('car2')} Show driver</button>` : ''}
-      ${address ? `<a class="btn" data-gmap="${esc([name, address].filter(Boolean).join(', '))}" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">${icon('map')} Map</a>` : ''}
+      ${local ? `<button class="btn pink" data-driver="${esc(local)}" data-driver-en="${esc(address)}">${icon('car2')} ${tr('Show driver', '俾司機睇')}</button>` : ''}
+      ${address ? `<a class="btn" data-gmap="${esc([name, address].filter(Boolean).join(', '))}" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">${icon('map')} ${tr('Map', '地圖')}</a>` : ''}
       ${webButton(website)}
     </div>`;
 }
@@ -715,14 +736,14 @@ function addressBlock(name, address, local, website = '') {
 function stayCard(s, heading, extra = '') {
   const c = s.cancellation || {};
   const tags = [];
-  if (c.nonRefundable) tags.push('<span class="tag">Non-refundable</span>');
-  else if (c.freeUntil) tags.push(`<span class="tag">${c.freeUntil < todayISO() ? 'Free cancellation ended' : 'Cancellable until'} ${fmtDM(c.freeUntil)}</span>`);
-  if (c.payAtProperty) tags.push('<span class="tag">Pay at property</span>');
-  if (c.localTax) tags.push('<span class="tag">Local tax payable</span>');
+  if (c.nonRefundable) tags.push(`<span class="tag">${tr('Non-refundable', '唔可以退款')}</span>`);
+  else if (c.freeUntil) tags.push(`<span class="tag">${c.freeUntil < todayISO() ? tr('Free cancellation ended', '免費取消已截止') : tr('Cancellable until', '可以免費取消至')} ${fmtDM(c.freeUntil)}</span>`);
+  if (c.payAtProperty) tags.push(`<span class="tag">${tr('Pay at property', '到酒店先俾錢')}</span>`);
+  if (c.localTax) tags.push(`<span class="tag">${tr('Local tax payable', '要俾當地稅')}</span>`);
   return `<div class="card k-stay">
     <div class="title">${icon('bed')}<span class="grow">${heading ? esc(heading) + ' · ' : ''}${esc(s.name)}</span></div>
     ${extra ? `<div class="sub">${esc(extra)}</div>` : ''}
-    <div class="sub">${s.firstNight !== s.lastNight ? `${daysBetween(s.firstNight, s.checkOut.date)} nights · ` : ''}check out ${fmtShort(s.checkOut.date)}${s.checkOut.time ? ' by ' + esc(s.checkOut.time) : ''}</div>
+    <div class="sub">${s.firstNight !== s.lastNight ? tr(`${daysBetween(s.firstNight, s.checkOut.date)} nights · `, `${daysBetween(s.firstNight, s.checkOut.date)}晚 · `) : ''}${tr(`check out ${fmtShort(s.checkOut.date)}${s.checkOut.time ? ' by ' + esc(s.checkOut.time) : ''}`, `${fmtShort(s.checkOut.date)}${s.checkOut.time ? ' ' + esc(s.checkOut.time) + '前' : ''}退房`)}</div>
     ${s.agent || s.ref ? `<div class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(s.agent)} ${refChip(s.ref)}</div>` : ''}
     ${addressBlock(s.name, s.address, s.localAddress)}
     ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
@@ -746,27 +767,27 @@ function planCard(p) {
 function surpriseCard(e) {
   const it = e.item;
   const what = it.kind === 'stay'
-    ? (e.type === 'checkout' ? 'Leaving the surprise stay' : 'A surprise place to stay')
-    : it.kind === 'plan' ? 'A surprise plan' : 'Surprise departure';
+    ? (e.type === 'checkout' ? tr('Leaving the surprise stay', '離開驚喜住宿') : tr('A surprise place to stay', '驚喜住宿'))
+    : it.kind === 'plan' ? tr('A surprise plan', '驚喜節目') : tr('Surprise departure', '驚喜出發');
   return `<div class="card surprise">
     <div class="title">${icon('gift')}<span class="grow">${what}</span></div>
     ${it.note && e.type !== 'checkout' ? `<div class="note alex" style="color:var(--ink)">${esc(it.note)}</div>` : ''}
-    <div class="sub" style="font-size:13px">Details appear ${esc(fmtInstant(it.revealAt))}</div>
+    <div class="sub" style="font-size:13px">${tr(`Details appear ${esc(fmtInstant(it.revealAt))}`, `${esc(fmtInstant(it.revealAt))} 會顯示詳情`)}</div>
   </div>`;
 }
 
 function tonightCard(data, d) {
-  if (d.home) return `<div class="card tonight"><div class="label">${icon('home')}</div><div class="name">Home</div></div>`;
-  if (d.transit) return `<div class="card tonight k-travel"><div class="label">Overnight</div><div class="name">On the move</div><div class="sub">Sleeping on the plane or train tonight.</div></div>`;
+  if (d.home) return `<div class="card tonight"><div class="label">${icon('home')}</div><div class="name">${tr('Home', '返到屋企')}</div></div>`;
+  if (d.transit) return `<div class="card tonight k-travel"><div class="label">${tr('Overnight', '過夜')}</div><div class="name">${tr('On the move', '喺路上')}</div><div class="sub">${tr('Sleeping on the plane or train tonight.', '今晚喺飛機或者火車上瞓。')}</div></div>`;
   if (d.stayId && d.stayId.startsWith('surprise-')) {
     const s = data.items.find(x => x.id === d.stayId.slice(9));
-    return `<div class="card tonight"><div class="label">Tonight</div><div class="name">${icon('gift')} Surprise</div>${s && s.note ? `<div class="note" style="color:var(--ink)">${esc(s.note)}</div>` : ''}</div>`;
+    return `<div class="card tonight"><div class="label">${tr('Tonight', '今晚')}</div><div class="name">${icon('gift')} ${tr('Surprise', '驚喜')}</div>${s && s.note ? `<div class="note" style="color:var(--ink)">${esc(s.note)}</div>` : ''}</div>`;
   }
   const s = d.stayId && data.items.find(x => x.id === d.stayId);
-  if (!s) return `<div class="card tonight"><div class="name">${esc(d.location || 'Not booked yet')}</div></div>`;
+  if (!s) return `<div class="card tonight"><div class="name">${esc(d.location === 'Surprise' ? tr('Surprise', '驚喜') : d.location || tr('Not booked yet', '未訂'))}</div></div>`;
   const night = daysBetween(s.firstNight, d.date) + 1, total = daysBetween(s.firstNight, s.checkOut.date);
   return `<div class="card tonight k-stay">
-    <div class="label">Night ${night} of ${total}</div>
+    <div class="label">${tr(`Night ${night} of ${total}`, `第 ${night} 晚（共 ${total} 晚）`)}</div>
     <div class="name">${esc(s.name)}</div>
     ${addressBlock(s.name, s.address, s.localAddress)}
   </div>`;
@@ -794,7 +815,7 @@ function onPagerClick(e) {
   const g = e.target.closest('a[data-gmap]');
   if (g) { e.preventDefault(); return openGoogleMaps(g.dataset.gmap, g.href); }
   const w = e.target.closest('a[data-web]');
-  if (w && !navigator.onLine) { e.preventDefault(); return toast('Website needs internet'); }
+  if (w && !navigator.onLine) { e.preventDefault(); return toast(tr('Website needs internet', '開網站要有網絡')); }
   if (e.target.closest('a')) return;
   const lg = e.target.closest('[data-lounge]'); if (lg) return openLounges(lg.dataset.lounge);
   const tgl = e.target.closest('[data-toggle]'); if (tgl) tgl.classList.toggle('open');
@@ -827,13 +848,14 @@ function openMenu() {
   const isDan = S.data && S.data.user === 'dan';
   const up = data.deadlines.filter(x => x.date >= todayISO()).length;
   const el = openSheet(`
-    <h2>${esc(TRIP_NAME)}</h2>
-    <button class="menu-item" data-m="sync">${icon('sync')} Update now <span class="meta">${esc(statusLabel())}</span></button>
-    <button class="menu-item" data-m="deadlines">${icon('cal')} Deadlines <span class="meta">${up} coming up</span></button>
-    <button class="menu-item" data-m="docs">${icon('doc')} Documents <span class="meta">${S.cached.size}/${data.files.length} saved offline</span></button>
-    ${isDan && !S.preview ? `<button class="menu-item" data-m="preview">${icon('eye')} Preview ${esc(SURPRISE_NAME)}’s view</button>` : ''}
+    <h2>${esc(tr(TRIP_NAME, CFG.TRIP_NAME_YUE || TRIP_NAME))}</h2>
+    <button class="menu-item" data-m="sync">${icon('sync')} ${tr('Update now', '即刻更新')} <span class="meta">${esc(statusLabel())}</span></button>
+    ${data.viewer !== 'parents' ? `<button class="menu-item" data-m="deadlines">${icon('cal')} Deadlines <span class="meta">${up} coming up</span></button>
+    <button class="menu-item" data-m="docs">${icon('doc')} Documents <span class="meta">${S.cached.size}/${data.files.length} saved offline</span></button>` : ''}
+    ${isDan && !S.preview ? `<button class="menu-item" data-m="preview" data-who="alex">${icon('eye')} Preview ${esc(SURPRISE_NAME)}’s view</button>
+    <button class="menu-item" data-m="preview" data-who="parents">${icon('eye')} Preview ${esc(PARENTS_NAME)}’s view</button>` : ''}
     ${isDan && S.data.warnings.length ? `<button class="menu-item" data-m="warn">${icon('alert')} Sheet check <span class="meta">${S.data.warnings.length} to look at</span></button>` : ''}
-    <button class="menu-item" data-m="signout">${icon('out2')} Sign out of this phone</button>
+    <button class="menu-item" data-m="signout">${icon('out2')} ${tr('Sign out of this phone', '喺呢部電話登出')}</button>
   `);
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b) return;
@@ -846,12 +868,12 @@ function openMenu() {
       if (!navigator.onLine) return toast('Preview needs internet');
       b.innerHTML = `${icon('eye')} Loading…`;
       try {
-        const r = await api({ action: 'data', passcode: S.passcode, preview: 'alex' });
-        if (r.ok) { S.preview = r; closeSheet(); renderMain(true); } else toast('Couldn’t load preview');
+        const r = await api({ action: 'data', passcode: S.passcode, preview: b.dataset.who });
+        if (r.ok && r.viewer === b.dataset.who) { S.preview = r; closeSheet(); renderMain(true); } else toast('Couldn’t load preview (has the Google script been updated?)');
       } catch { toast('Couldn’t load preview'); }
     }
     if (m === 'signout') {
-      if (!confirm('Sign out and remove the trip from this phone?')) return;
+      if (!confirm(tr('Sign out and remove the trip from this phone?', '登出，並喺呢部電話刪除行程？'))) return;
       await db.clear('kv'); await db.clear('files');
       Object.assign(S, { passcode: null, data: null, preview: null, lastSync: null, cached: new Set() });
       closeSheet(); renderLogin();
@@ -861,21 +883,21 @@ function openMenu() {
 
 function openLounges(id) {
   const t = view().items.find(x => x.id === id); if (!t || !t.lounges) return;
-  const el = openSheet(`<h2>${t.lounges.length > 1 ? 'Lounges' : 'Lounge'} \u00b7 ${esc(t.lounges[0].airport || t.from)}</h2>
-    <div class="sub" style="color:var(--muted);margin:-6px 0 6px">Before ${esc(t.service || t.title)} at ${esc(t.time)}${t.lounges[0].type ? ' \u00b7 ' + esc(t.lounges[0].type) : ''}</div>
+  const el = openSheet(`<h2>${tr(t.lounges.length > 1 ? 'Lounges' : 'Lounge', '貴賓室')} \u00b7 ${esc(t.lounges[0].airport || t.from)}</h2>
+    <div class="sub" style="color:var(--muted);margin:-6px 0 6px">${tr(`Before ${esc(t.service || t.title)} at ${esc(t.time)}`, `${esc(t.time)} ${esc(t.service || t.title)} 出發前`)}${t.lounges[0].type ? ' \u00b7 ' + esc(t.lounges[0].type) : ''}</div>
     ${t.lounges.map(l => `<div class="lounge-item">
       <div class="title" style="font-weight:650;font-size:17px">${esc(l.name)}</div>
-      ${l.hours ? `<dl class="kv" style="margin-top:6px"><dt>Hours</dt><dd style="white-space:pre-wrap">${esc(l.hours)}</dd>
-      ${l.location ? `<dt>Where</dt><dd>${esc(l.location)}</dd>` : ''}</dl>` : (l.location ? `<div class="note">${esc(l.location)}</div>` : '')}
-      ${l.notes ? `<details><summary>Conditions</summary><div class="note">${esc(l.notes)}</div></details>` : ''}
+      ${l.hours ? `<dl class="kv" style="margin-top:6px"><dt>${tr('Hours', '開放時間')}</dt><dd style="white-space:pre-wrap">${esc(l.hours)}</dd>
+      ${l.location ? `<dt>${tr('Where', '位置')}</dt><dd>${esc(l.location)}</dd>` : ''}</dl>` : (l.location ? `<div class="note">${esc(l.location)}</div>` : '')}
+      ${l.notes ? `<details><summary>${tr('Conditions', '使用條件')}</summary><div class="note">${esc(l.notes)}</div></details>` : ''}
       <div class="btnrow">
-        ${l.url ? `<a class="btn" data-web href="${esc(l.url)}" target="_blank" rel="noopener">${icon('globe')} ${/prioritypass/i.test(l.url) ? 'Priority Pass page' : 'Website'}</a>` : ''}
+        ${l.url ? `<a class="btn" data-web href="${esc(l.url)}" target="_blank" rel="noopener">${icon('globe')} ${/prioritypass/i.test(l.url) ? tr('Priority Pass page', 'Priority Pass 網頁') : tr('Website', '網站')}</a>` : ''}
         ${(l.files || []).map(f => `<button class="btn" data-doc="${esc(f.id)}">${icon('doc')} Document</button>`).join('')}
       </div>
     </div>`).join('')}`);
   el.addEventListener('click', (e) => {
     const w = e.target.closest('a[data-web]');
-    if (w && !navigator.onLine) { e.preventDefault(); return toast('Website needs internet'); }
+    if (w && !navigator.onLine) { e.preventDefault(); return toast(tr('Website needs internet', '開網站要有網絡')); }
     const d = e.target.closest('[data-doc]'); if (d) openDoc(d.dataset.doc);
   });
 }
@@ -997,6 +1019,7 @@ async function init() {
     S.geo = (await db.get('kv', 'geo')) || {};
     S.wxFetchedAt = (await db.get('kv', 'wxFetchedAt')) || 0;
     S.fx = (await db.get('kv', 'fx')) || null;
+    setLang(S.data);
   } catch (e) { console.warn(e); }
 
   window.addEventListener('online', () => { sync({ quiet: true }); refreshWeather(true); });
