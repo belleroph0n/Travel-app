@@ -608,7 +608,7 @@ const CITY_ZH = [
   ['London', '倫敦'], ['Heathrow', '希斯路'], ['Paddington', '柏靈頓'], ['St Pancras', '聖潘克拉斯'], ['Amsterdam', '阿姆斯特丹'],
   ['Prague', '布拉格'], ['Cesky Krumlov', '克魯姆洛夫'], ['Munich', '慕尼黑'], ['Rothenburg ob der Tauber', '羅滕堡'],
   ['Tallinn', '塔林'], ['Helsinki', '赫爾辛基'], ['Brussels', '布魯塞爾'], ['Bruges', '布魯日'], ['Ghent', '根特'],
-  ['Tokyo Narita', '東京成田'], ['Tokyo', '東京'], ['Osaka', '大阪'], ['Kyoto', '京都'], ['Syosset', '賽奧西特'],
+  ['Tokyo Narita', '東京成田'], ['Shin-Osaka', '新大阪'], ['Tokyo', '東京'], ['Osaka', '大阪'], ['Kyoto', '京都'], ['Syosset', '賽奧西特'],
   ['New Zealand', '紐西蘭'], ['United States', '美國'], ['United Kingdom', '英國'], ['Czechia', '捷克'], ['Germany', '德國'],
   ['Estonia', '愛沙尼亞'], ['Finland', '芬蘭'], ['Belgium', '比利時'], ['Japan', '日本']
 ];

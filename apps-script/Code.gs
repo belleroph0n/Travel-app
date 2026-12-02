@@ -331,7 +331,7 @@ function buildTrip(src, nowMs, viewer) {
       ref: clean_(cell(r, T.ref).v), carrier: clean_(cell(r, T.carrier).v), baggage: clean_(cell(r, T.baggage).v),
       notes: [clean_(cell(r, T.notes).v), clean_(cell(r, T.notes2).v)].filter(String),
       alexNote: cell(r, T.alexNote).v.trim(), secret: isSecret_(secretV), files: [], row: r + 1,
-      wallet: T.wallet >= 0 && isSecret_(cell(r, T.wallet).v)
+      wallet: (T.wallet >= 0 && isSecret_(cell(r, T.wallet).v)) || mentionsWallet_(rows[r], T.alexNote)
     };
     if (seg) {
       t.service = info.slice(0, seg.index).replace(/[\s-]+$/, '').trim();
@@ -351,6 +351,11 @@ function buildTrip(src, nowMs, viewer) {
         t.from = dep[1]; t.to = arr[1];
         t.time = parseTime(dep[2]); t.arrive = parseTime(arr[2]);
         t.arriveDate = addDays(date, Number(arr[3] || 0));
+      } else if ((dep = info.match(/^(.*?\S)\s+(\d{3,4})\s*>\s*(.*?\S)\s+(\d{3,4})(?:\s*\+\s*(\d))?$/)) && parseTime(dep[2]) && parseTime(dep[4])) {
+        // e.g. "Tokyo 2039 > Shin-Osaka 2303"
+        t.from = dep[1]; t.to = dep[3];
+        t.time = parseTime(dep[2]); t.arrive = parseTime(dep[4]);
+        t.arriveDate = addDays(date, Number(dep[5] || 0));
       } else {
         var tm = info.match(/(?:^|\s)(\d{4})(?:\s|\)|$)/);
         t.time = tm ? parseTime(tm[1]) : null;
@@ -449,7 +454,7 @@ function buildTrip(src, nowMs, viewer) {
       ref: pc(r, P.ref).v.trim(), notes: [pc(r, P.notes).v.trim()].filter(String),
       alexNote: pc(r, P.alexNote).v.trim(), secret: isSecret_(pc(r, P.secret).v), files: [], row: r + 1,
       website: P.website >= 0 ? websiteOf_(pc(r, P.website)) : '',
-      wallet: P.wallet >= 0 && isSecret_(pc(r, P.wallet).v)
+      wallet: (P.wallet >= 0 && isSecret_(pc(r, P.wallet).v)) || mentionsWallet_(prow[r], P.alexNote)
     };
     if (rawTime && (!p.time || (tparts[1] && !p.endTime))) warnings.push('Plans row ' + (r + 1) + ': couldn’t read the time "' + rawTime + '". Use e.g. 1800-2000.');
     p.files = collectFiles(pc(r, P.link), p.id, r + 1);
@@ -650,6 +655,11 @@ function fmtHours_(v) {
   var m = v.match(/^(\d{3,4})\s*-\s*(\d{3,4})$/);
   if (m && parseTime(m[1]) && parseTime(m[2])) return parseTime(m[1]) + '\u2013' + parseTime(m[2]);
   return v;
+}
+
+/** True when any cell in the row (other than the note for Alex) says the ticket is in Apple Wallet. */
+function mentionsWallet_(row, skipCol) {
+  return (row || []).some(function (c, i) { return i !== skipCol && c && /\bwallet\b/i.test(c.v); });
 }
 
 function stayLabel_(s) { return s.agent ? s.name + ' (' + s.agent + ')' : s.name; }
