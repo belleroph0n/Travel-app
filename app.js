@@ -46,7 +46,7 @@ const $ = (sel, el = document) => el.querySelector(sel);
 /* Helpers                                                             */
 /* ================================================================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 let LANG = 'en';
 const tr = (en, zh) => (LANG === 'yue' ? zh : en);
 function setLang(data) { LANG = (data && (data.lang || ((data.viewer === 'parents' || data.user === 'parents') ? 'yue' : ''))) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
@@ -240,6 +240,11 @@ function eventsFor(data, date) {
   // airport lounges, just before their flight
   travelToday.filter(t => t.lounges && t.lounges.length && t.time).forEach(t => {
     ev.push({ type: 'lounge', item: t, sort: t.startsAt - 1000, time: null });
+  });
+
+  // travel documents (visas etc.) at the top of their day
+  items.filter(i => i.kind === 'doc' && i.date === date).forEach(o => {
+    ev.push({ type: 'doc', item: o, sort: -Infinity, time: null });
   });
 
   // plans
@@ -670,7 +675,7 @@ function dayPanel(data, d, i, today) {
   }
   if (isFocus) pre += deadlinesCard(data, 3);
 
-  const timed = evs.filter(e => e.time || e.type === 'travel' || e.type === 'checkout' || e.type === 'checkin' || e.type === 'arrive' || e.type === 'lounge');
+  const timed = evs.filter(e => e.time || e.type === 'travel' || e.type === 'checkout' || e.type === 'checkin' || e.type === 'arrive' || e.type === 'lounge' || e.type === 'doc');
   const anytime = evs.filter(e => !timed.includes(e));
 
   return `<section class="day" data-date="${d.date}">
@@ -715,6 +720,7 @@ function eventRow(data, e) {
       ${kind[0] ? `<div class="tags"><span class="tag">${esc(zh(kind.join(' ')))}</span></div>` : ''}
     </button></div>`;
   }
+  if (e.type === 'doc') return `<div class="ev">${timeCol(e)}${docCard(it)}</div>`;
   return `<div class="ev">${timeCol(e)}${planCard(it)}</div>`;
 }
 
@@ -733,7 +739,9 @@ function docButtons(it) {
   return `<div class="btnrow">${it.files.map(f => {
     const meta = view().files.find(x => x.id === f.id);
     const label = f.label || (meta ? meta.name.replace(/\.[a-z0-9]+$/i, '') : 'Document');
-    return `<button class="btn" data-doc="${esc(f.id)}">${icon('doc')} ${esc(f.label ? f.label + '’s ticket' : (it.files.length > 1 ? label : 'Ticket / confirmation'))}</button>`;
+    const text = f.label ? (/^\S+$/.test(f.label) ? f.label + '’s ticket' : f.label)
+      : it.files.length > 1 ? label : it.kind === 'doc' ? 'Open document' : 'Ticket / confirmation';
+    return `<button class="btn" data-doc="${esc(f.id)}">${icon('doc')} ${esc(text)}</button>`;
   }).join('')}${walletButton(it)}</div>`;
 }
 
@@ -796,6 +804,16 @@ function stayCard(s, heading, extra = '') {
     ${s.notes.length ? `<div class="note">${s.notes.map(esc).join('\n')}</div>` : ''}
     ${docButtons(s)}
     ${secretTags(s)}
+  </div>`;
+}
+
+function docCard(o) {
+  return `<div class="card k-travel">
+    <div class="title">${icon('doc')}<span class="grow">${esc(o.title)}</span>${o.type ? `<span class="tag">${esc(o.type)}</span>` : ''}</div>
+    ${o.description ? `<div class="sub">${esc(o.description)}</div>` : ''}
+    ${o.notes.length ? `<div class="note">${o.notes.map(esc).join('\n')}</div>` : ''}
+    ${docButtons(o)}
+    ${secretTags(o)}
   </div>`;
 }
 

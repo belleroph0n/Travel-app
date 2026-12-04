@@ -427,6 +427,29 @@ function buildTrip(src, nowMs, viewer) {
     delete s.inoutRaw; delete s.cancelRaw; delete s.paidRaw;
   });
 
+  // ---- other documents (e.g. visas), from the "Other" table under accommodation
+  var docs = [];
+  if (otherRow < rows.length) {
+    var oh = rows[otherRow + 1] || [];
+    var O = {
+      date: 0, secret: 1, title: headerIndex_(oh, [/^detail$/i], 2), desc: headerIndex_(oh, [/^accommodation$/i, /^description$/i], 3),
+      type: headerIndex_(oh, [/^address$/i, /^type$/i], 4), notes: headerIndex_(oh, [/^cancellation/i, /^notes?$/i], 10),
+      link: headerIndex_(oh, [/^link$/i], 11), notes2: 12
+    };
+    for (r = otherRow + 2; r < rows.length; r++) {
+      date = parseDMY(cell(r, O.date).v);
+      var dtitle = cell(r, O.title).v.trim();
+      if (!date || !dtitle) { if (!cell(r, O.date).v.trim()) break; continue; }
+      if (isExcluded_(cell(r, O.secret).v)) continue;
+      var did = 'o' + (r + 1);
+      docs.push({
+        id: did, kind: 'doc', date: date, title: dtitle, description: clean_(cell(r, O.desc).v),
+        type: clean_(cell(r, O.type).v), notes: [clean_(cell(r, O.notes).v), clean_(cell(r, O.notes2).v)].filter(String),
+        secret: isSecret_(cell(r, O.secret).v), files: collectFiles(cell(r, O.link), did, r + 1), row: r + 1
+      });
+    }
+  }
+
   // ---- plans
   var plans = [];
   var prow = src.plans || [];
@@ -501,6 +524,10 @@ function buildTrip(src, nowMs, viewer) {
     s.startsAt = zonedToUtc(s.checkIn.date, s.checkIn.time, s.tz || CONFIG.HOME_TZ);
     s.checkOutAt = zonedToUtc(s.checkOut.date, s.checkOut.time || '10:00', s.tz || CONFIG.HOME_TZ);
   });
+  docs.forEach(function (o) {
+    o.tz = dayOf[o.date] ? dayOf[o.date].from.tz : CONFIG.HOME_TZ;
+    o.startsAt = zonedToUtc(o.date, '00:00', o.tz);
+  });
   plans.forEach(function (p) {
     var tz = placeTz_(p.address + ' ' + p.localAddress) || (dayOf[p.date] ? dayOf[p.date].night.tz || dayOf[p.date].from.tz : CONFIG.HOME_TZ);
     p.tz = tz;
@@ -542,7 +569,7 @@ function buildTrip(src, nowMs, viewer) {
     }
   }
 
-  var items = [].concat(travels, stays, plans);
+  var items = [].concat(travels, stays, plans, viewer === 'parents' ? [] : docs);
   items.forEach(function (x) {
     x.revealAt = x.secret ? x.startsAt - revealMs : null;
     x.hidden = SV && x.secret && nowMs < x.revealAt;
