@@ -292,3 +292,5 @@ button.card { font: inherit; color: inherit; }
 .fxsel select option { color: var(--ink); }
 .fxrate { text-align: center; color: var(--muted); font-size: 14px; margin-top: 16px; }
 .fxupd { margin-top: auto; text-align: center; color: var(--faint); font-size: 13px; padding-top: 24px; }
+
+.appver { text-align: center; color: var(--faint); font-size: 12px; padding-top: 14px; }

@@ -1,5 +1,5 @@
-// Bump VERSION whenever any app file changes, so phones pick up the update.
-const VERSION = 'trip-v14';
+// Bump VERSION whenever any app file changes.
+const VERSION = 'trip-v15';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
@@ -7,7 +7,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -17,19 +17,25 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// App files: use the newest version when online (so updates show on the next open),
+// fall back to the saved copy when offline or the network is slow.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // trip data goes straight to Apps Script
-  if (req.mode === 'navigate') {
-    e.respondWith(caches.match('./index.html').then((r) => r || fetch(req)));
-    return;
-  }
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+  if (url.origin !== self.location.origin) return; // trip data, weather and rates are handled by the app
+  const isPage = req.mode === 'navigate';
+  const key = isPage ? './index.html' : req;
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const saved = await cache.match(key, { ignoreSearch: true });
+    const fresh = fetch(req, { cache: 'no-cache' }).then((res) => {
+      if (res.ok) cache.put(key, res.clone());
       return res;
-    }))
-  );
+    });
+    if (!saved) return fresh;
+    // wait up to 3 seconds for the network, otherwise use the saved copy
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(saved), 3000));
+    return Promise.race([fresh.catch(() => saved), timeout]);
+  })());
 });

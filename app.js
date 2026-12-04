@@ -46,9 +46,10 @@ const $ = (sel, el = document) => el.querySelector(sel);
 /* Helpers                                                             */
 /* ================================================================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const APP_VERSION = 15;
 let LANG = 'en';
 const tr = (en, zh) => (LANG === 'yue' ? zh : en);
-function setLang(data) { LANG = (data && data.lang) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
+function setLang(data) { LANG = (data && (data.lang || ((data.viewer === 'parents' || data.user === 'parents') ? 'yue' : ''))) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
 const PARENTS_NAME = CFG.PARENTS_NAME || '阿爸阿媽';
 const WDZ = ['日', '一', '二', '三', '四', '五', '六'];
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -901,6 +902,7 @@ function openMenu() {
     <button class="menu-item" data-m="preview" data-who="parents">${icon('eye')} Preview ${esc(PARENTS_NAME)}’s view</button>` : ''}
     ${isDan && S.data.warnings.length ? `<button class="menu-item" data-m="warn">${icon('alert')} Sheet check <span class="meta">${S.data.warnings.length} to look at</span></button>` : ''}
     <button class="menu-item" data-m="signout">${icon('out2')} ${tr('Sign out of this phone', '喺呢部電話登出')}</button>
+    <div class="appver">${tr('App version', '程式版本')} ${APP_VERSION}</div>
   `);
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b) return;
