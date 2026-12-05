@@ -1,5 +1,5 @@
 // Bump VERSION whenever any app file changes.
-const VERSION = 'trip-v16';
+const VERSION = 'trip-v17';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

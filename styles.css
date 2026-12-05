@@ -294,3 +294,7 @@ button.card { font: inherit; color: inherit; }
 .fxupd { margin-top: auto; text-align: center; color: var(--faint); font-size: 13px; padding-top: 24px; }
 
 .appver { text-align: center; color: var(--faint); font-size: 12px; padding-top: 14px; }
+
+.savebanner { margin: 0 16px 8px; background: var(--blue-2); color: var(--blue-ink); }
+.savebanner[hidden] { display: none; }
+.savebanner button { color: var(--blue-ink); white-space: nowrap; }

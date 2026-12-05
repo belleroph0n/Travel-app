@@ -46,7 +46,7 @@ const $ = (sel, el = document) => el.querySelector(sel);
 /* Helpers                                                             */
 /* ================================================================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 let LANG = 'en';
 const tr = (en, zh) => (LANG === 'yue' ? zh : en);
 function setLang(data) { LANG = (data && (data.lang || ((data.viewer === 'parents' || data.user === 'parents') ? 'yue' : ''))) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
@@ -161,25 +161,73 @@ async function sync({ quiet = false } = {}) {
   } finally { syncing = false; }
 }
 
+/** Saves every document on the phone. Several at once, and it picks up where it left off if interrupted. */
+let filesBusy = false;
 async function syncFiles(list) {
-  const have = new Set(await db.keys('files'));
-  const want = new Set(list.map(f => f.id));
-  for (const id of have) if (!want.has(id)) await db.del('files', id);
-  const todo = [];
-  for (const f of list) {
-    const c = have.has(f.id) ? await db.get('files', f.id) : null;
-    if (!c || c.modified !== f.modified) todo.push(f);
-  }
-  let n = 0;
-  for (const f of todo) {
-    n++; setStatus('busy', tr(`Saving documents ${n}/${todo.length}`, `儲存文件 ${n}/${todo.length}`));
-    try {
-      const r = await api({ action: 'file', passcode: S.passcode, fileId: f.id });
-      if (r.ok) await db.set('files', f.id, { blob: b64ToBlob(r.data, r.mimeType), name: r.name, mimeType: r.mimeType, modified: f.modified });
-    } catch (e) { console.warn('file', f.id, e); }
-  }
-  S.cached = new Set(await db.keys('files'));
-  setStatus('ok');
+  list = list || (S.data && S.data.files) || [];
+  if (filesBusy || !S.passcode || S.preview) return;
+  filesBusy = true;
+  try {
+    const have = new Set(await db.keys('files'));
+    const want = new Set(list.map(f => f.id));
+    for (const id of have) if (!want.has(id)) await db.del('files', id);
+    const todo = [];
+    for (const f of list) {
+      const c = have.has(f.id) ? await db.get('files', f.id) : null;
+      if (!c || c.modified !== f.modified) todo.push(f);
+    }
+    if (!todo.length || !navigator.onLine) return;
+    let done = 0, failed = 0;
+    const show = () => setStatus('busy', tr(`Saving documents ${done}/${todo.length}`, `儲存文件 ${done}/${todo.length}`));
+    show();
+    const queue = todo.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const f = queue.shift();
+        let ok = false;
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          try {
+            const r = await api({ action: 'file', passcode: S.passcode, fileId: f.id });
+            if (r.ok) {
+              await db.set('files', f.id, { buf: b64ToBuf(r.data), name: r.name, mimeType: r.mimeType, modified: f.modified });
+              ok = true;
+            }
+          } catch (e) { console.warn('file', f.id, e); }
+        }
+        if (ok) { done++; S.cached.add(f.id); } else failed++;
+        show(); updateSaveBanner();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    S.cached = new Set(await db.keys('files'));
+    setStatus('ok'); // anything not saved is shown in the banner
+  } finally { filesBusy = false; updateSaveBanner(); }
+}
+
+function b64ToBuf(b64) {
+  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+/** Saved documents as a Blob (older saves kept a Blob, newer ones the raw bytes). */
+function recBlob(rec) { return rec.blob instanceof Blob ? rec.blob : new Blob([rec.buf], { type: rec.mimeType }); }
+
+function missingDocs() {
+  const data = S.data; if (!data || S.preview) return 0;
+  return data.files.filter(f => !S.cached.has(f.id)).length;
+}
+/** A note on screen while some documents aren't on the phone yet. */
+function updateSaveBanner() {
+  const el = document.getElementById('saveBanner'); if (!el) return;
+  const n = missingDocs();
+  if (!n) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = filesBusy
+    ? `${icon('doc')}<span>${tr(`Saving documents for offline use\u2026 ${n} to go. Keep the app open.`, `儲存緊文件，仲有 ${n} 份，請保持開住個程式。`)}</span>`
+    : `${icon('doc')}<span>${tr(`${n} document${n === 1 ? '' : 's'} not saved for offline use yet.`, `仲有 ${n} 份文件未儲存。`)}</span>
+       <button id="saveNow">${navigator.onLine ? tr('Save now', '即刻儲存') : tr('Needs internet', '要有網絡')}</button>`;
+  const b = document.getElementById('saveNow');
+  if (b) b.onclick = () => { if (navigator.onLine) syncFiles(); else toast(tr('Connect to the internet to save documents', '連網絡先可以儲存文件')); };
 }
 
 function setStatus(kind, text) {
@@ -549,6 +597,7 @@ function renderMain(keepPosition = false) {
         <button class="iconbtn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
       </header>
       ${S.preview ? `<div class="banner">${icon('eye')} Previewing ${esc(S.preview.viewer === 'parents' ? PARENTS_NAME : SURPRISE_NAME)}’s view right now <button id="exitPreview">Exit</button></div>` : ''}
+      <div class="banner savebanner" id="saveBanner" hidden></div>
       <nav class="strip" id="strip">${data.days.map((d, i) => chip(d, i, t)).join('')}</nav>
       <main class="pager" id="pager">${data.days.map((d, i) => dayPanel(data, d, i, t)).join('')}</main>
     </div>`;
@@ -577,6 +626,7 @@ function renderMain(keepPosition = false) {
   $('#exitPreview')?.addEventListener('click', () => { S.preview = null; setLang(S.data); renderMain(true); });
   refreshWeather();
   refreshRates();
+  updateSaveBanner();
   pager.addEventListener('click', onPagerClick);
 }
 
@@ -1011,12 +1061,12 @@ async function openDoc(id) {
   closeSheet();
   let rec = await db.get('files', id);
   if (!rec) {
-    if (!navigator.onLine) return toast('Not saved offline yet');
+    if (!navigator.onLine) return toast(tr('Not saved on this phone yet. Connect to the internet once.', '未儲存喺呢部電話，請連一次網。'));
     toast('Downloading…');
     try {
       const r = await api({ action: 'file', passcode: S.passcode, fileId: id });
       if (!r.ok) return toast('Couldn’t open document');
-      rec = { blob: b64ToBlob(r.data, r.mimeType), name: r.name, mimeType: r.mimeType, modified: r.modified };
+      rec = { buf: b64ToBuf(r.data), name: r.name, mimeType: r.mimeType, modified: r.modified };
       if (!S.preview) { await db.set('files', id, rec); S.cached.add(id); }
     } catch { return toast('Couldn’t open document'); }
   }
@@ -1030,16 +1080,16 @@ async function openDoc(id) {
   document.body.appendChild(el);
   el.querySelector('[data-x]').onclick = () => el.remove();
   el.querySelector('[data-share]').onclick = async () => {
-    const file = new File([rec.blob], rec.name, { type: rec.mimeType });
+    const file = new File([recBlob(rec)], rec.name, { type: rec.mimeType });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: rec.name }); } catch {}
     } else {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(rec.blob); a.download = rec.name; a.click();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(recBlob(rec)); a.download = rec.name; a.click();
     }
   };
   const body = el.querySelector('.body');
   if (rec.mimeType.startsWith('image/')) {
-    const img = document.createElement('img'); img.src = URL.createObjectURL(rec.blob); body.appendChild(img); return;
+    const img = document.createElement('img'); img.src = URL.createObjectURL(recBlob(rec)); body.appendChild(img); return;
   }
   if (rec.mimeType !== 'application/pdf') {
     body.innerHTML = `<div class="empty" style="padding:24px">This file type can’t be shown here. Use the share button to open it in another app.</div>`; return;
@@ -1049,7 +1099,7 @@ async function openDoc(id) {
       pdfjs = await import('./vendor/pdf.min.mjs');
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
     }
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()) }).promise;
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await recBlob(rec).arrayBuffer()) }).promise;
     const width = Math.min(body.clientWidth, 900) - 16;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     for (let n = 1; n <= pdf.numPages; n++) {
@@ -1087,10 +1137,11 @@ async function init() {
     setLang(S.data);
   } catch (e) { console.warn(e); }
 
-  window.addEventListener('online', () => { sync({ quiet: true }); refreshWeather(true); });
+  window.addEventListener('online', () => { sync({ quiet: true }); refreshWeather(true); setTimeout(() => syncFiles(), 3000); });
   window.addEventListener('offline', () => setStatus('offline'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      if (missingDocs() && navigator.onLine) setTimeout(() => syncFiles(), 2000);
       if (!S.lastSync || Date.now() - S.lastSync > 5 * 60 * 1000) sync({ quiet: true });
       else if (S.data && todayISO() !== S._renderedFor) renderMain(true);
     }
