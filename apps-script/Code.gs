@@ -657,6 +657,13 @@ function buildTrip(src, nowMs, viewer) {
   var outDeadlines = viewer === 'parents' ? [] : deadlines.filter(function (x) { return visibleIds[x.itemId]; });
   var fileIds = {};
   if (viewer !== 'parents') fileRefs.forEach(function (f) { if (visibleIds[f.itemId]) fileIds[f.id] = true; });
+  // Travel insurance: the newest file in the trip folder with "insurance" in its name.
+  var insurance = null;
+  Object.keys(src.files).forEach(function (id) {
+    var m = src.files[id];
+    if (/insurance/i.test(m.name) && (!insurance || m.modified > src.files[insurance].modified)) insurance = id;
+  });
+  if (insurance && viewer !== 'parents') fileIds[insurance] = true; else insurance = null;
   var files = Object.keys(fileIds).map(function (id) {
     var m = src.files[id];
     return { id: id, name: m.name, mimeType: m.mimeType, size: m.size, modified: m.modified };
@@ -671,6 +678,7 @@ function buildTrip(src, nowMs, viewer) {
     days: outDays,
     items: outItems,
     deadlines: outDeadlines,
+    insurance: insurance ? { id: insurance, name: src.files[insurance].name } : null,
     files: files,
     warnings: viewer === 'dan' ? warnings.filter(function (w, i, a) { return a.indexOf(w) === i; }) : []
   };

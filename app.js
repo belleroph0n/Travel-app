@@ -46,7 +46,7 @@ const $ = (sel, el = document) => el.querySelector(sel);
 /* Helpers                                                             */
 /* ================================================================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 let LANG = 'en';
 const tr = (en, zh) => (LANG === 'yue' ? zh : en);
 function setLang(data) { LANG = (data && (data.lang || ((data.viewer === 'parents' || data.user === 'parents') ? 'yue' : ''))) || 'en'; document.documentElement.lang = LANG === 'yue' ? 'zh-HK' : 'en-NZ'; }
@@ -70,6 +70,7 @@ const daysBetween = (a, b) => Math.round((ymd(b) - ymd(a)) / 86400000);
 const rowNo = (id) => parseInt(String(id).replace(/\D/g, ''), 10) || 0;
 
 const ICONS = {
+  shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   swap: '<path d="M7 7h12M15 3l4 4-4 4M17 17H5M9 13l-4 4 4 4"/>',
   cup: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c0 1 1 1.5 1 2.5M12 3.5c0 1 1 1.5 1 2.5"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
@@ -965,7 +966,8 @@ function openMenu() {
     <h2>${esc(tr(TRIP_NAME, CFG.TRIP_NAME_YUE || TRIP_NAME))}</h2>
     <button class="menu-item" data-m="sync">${icon('sync')} ${tr('Update now', '即刻更新')} <span class="meta">${esc(statusLabel())}</span></button>
     ${data.viewer !== 'parents' ? `<button class="menu-item" data-m="deadlines">${icon('cal')} Deadlines <span class="meta">${up} coming up</span></button>
-    <button class="menu-item" data-m="docs">${icon('doc')} Documents <span class="meta">${S.cached.size}/${data.files.length} saved offline</span></button>` : ''}
+    <button class="menu-item" data-m="docs">${icon('doc')} Documents <span class="meta">${S.cached.size}/${data.files.length} saved offline</span></button>
+    ${data.insurance ? `<button class="menu-item" data-m="insurance">${icon('shield')} Insurance <span class="meta">${S.cached.has(data.insurance.id) ? 'Offline' : 'Not saved yet'}</span></button>` : ''}` : ''}
     ${isDan && !S.preview ? `<button class="menu-item" data-m="preview" data-who="alex">${icon('eye')} Preview ${esc(SURPRISE_NAME)}’s view</button>
     <button class="menu-item" data-m="preview" data-who="parents">${icon('eye')} Preview ${esc(PARENTS_NAME)}’s view</button>` : ''}
     ${isDan && S.data.warnings.length ? `<button class="menu-item" data-m="warn">${icon('alert')} Sheet check <span class="meta">${S.data.warnings.length} to look at</span></button>` : ''}
@@ -978,6 +980,7 @@ function openMenu() {
     if (m === 'sync') { closeSheet(); sync(); }
     if (m === 'deadlines') openDeadlines();
     if (m === 'docs') openDocs();
+    if (m === 'insurance') openDoc(data.insurance.id);
     if (m === 'warn') openWarnings();
     if (m === 'preview') {
       if (!navigator.onLine) return toast('Preview needs internet');
@@ -1042,6 +1045,11 @@ function openDocs() {
         <div class="n"><div>${fmtDM(it.date)} · ${esc(it.title || it.name)}${f.label ? ' · ' + esc(f.label) : ''}</div><div>${esc(meta.name)}</div></div>
         <span class="st">${S.cached.has(f.id) ? 'Offline' : 'Not saved'}</span></button>`);
     }));
+  if (data.insurance && data.files.some(f => f.id === data.insurance.id)) {
+    rows.unshift(`<button class="doc" data-doc="${esc(data.insurance.id)}">${icon('shield')}
+      <div class="n"><div>Travel insurance</div><div>${esc(data.insurance.name)}</div></div>
+      <span class="st">${S.cached.has(data.insurance.id) ? 'Offline' : 'Not saved'}</span></button>`);
+  }
   const el = openSheet(`<h2>Documents</h2>${rows.length ? rows.join('') : '<div class="empty">No documents linked yet.</div>'}`);
   el.addEventListener('click', (e) => { const d = e.target.closest('[data-doc]'); if (d) openDoc(d.dataset.doc); });
 }
